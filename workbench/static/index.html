@@ -1,0 +1,1948 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>实时字幕工作台</title>
+<style>
+  :root{
+    --ws:#0b0b0d; --panel:#121214; --surface:#17171a; --overlay:#1e1e22;
+    --border:#2a2a30; --border-soft:#212126;
+    --fg:#ececee; --muted:#a1a1aa; --faint:#71717a;
+    --primary:#3b82f6; --primary-h:#2563eb; --on-primary:#fff;
+    --sel:rgba(59,130,246,.16);
+    --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444;
+    --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+    --r:10px; --r-sm:7px;
+  }
+  *{box-sizing:border-box} html,body{height:100%}
+  body{margin:0;background:var(--ws);color:var(--fg);
+    font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  button{font:inherit;cursor:pointer;border:0;background:none;color:inherit}
+  ::selection{background:var(--sel)}
+  .app{display:grid;grid-template-columns:210px 1fr;height:100vh;overflow:hidden}
+  .rail{background:var(--panel);border-right:1px solid var(--border);
+    display:flex;flex-direction:column;padding:14px 10px;gap:4px}
+  .brand{display:flex;align-items:center;gap:9px;padding:4px 8px 14px}
+  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--primary);
+    box-shadow:0 0 0 3px rgba(59,130,246,.18)}
+  .brand b{font-size:13.5px} .brand small{display:block;color:var(--faint);font-size:11px}
+  .nav{display:flex;flex-direction:column;gap:2px}
+  .nav button{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:var(--r-sm);
+    color:var(--muted);font-size:13.5px;text-align:left;transition:.14s}
+  .nav button:hover{background:var(--surface);color:var(--fg)}
+  .nav button[aria-current="page"]{background:var(--sel);color:var(--fg);
+    box-shadow:inset 0 0 0 1px rgba(59,130,246,.28)}
+  .nav button[aria-current="page"] .ico{color:var(--primary)}
+  .ico{width:16px;height:16px;flex:none;color:var(--faint);text-align:center}
+  .rail hr{border:0;border-top:1px solid var(--border-soft);margin:10px 6px}
+  .rail .foot{margin-top:auto;padding:8px;color:var(--faint);font-size:11px;line-height:1.6}
+  .main{display:flex;flex-direction:column;min-width:0;overflow:hidden}
+  .resbar{display:flex;align-items:center;gap:16px;padding:9px 16px;background:var(--panel);
+    border-bottom:1px solid var(--border);font-size:12px;color:var(--muted);flex:none;overflow-x:auto}
+  .resbar .item{display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .resbar b{color:var(--fg);font-family:var(--mono);font-size:12px}
+  .meter{width:70px;height:5px;border-radius:3px;background:#000;overflow:hidden}
+  .meter i{display:block;height:100%;background:var(--primary);width:0;transition:width .3s}
+  .meter.hot i{background:var(--warn)}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;
+    border:1px solid var(--border);font-size:11.5px;color:var(--muted)}
+  .chip.on{border-color:rgba(34,197,94,.4);color:#4ade80}
+  .chip.warn{border-color:rgba(245,158,11,.4);color:#fbbf24}
+  .page{display:none;flex:1;min-height:0;overflow:auto;padding:16px}
+  .page.active{display:block}
+  .phead{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:14px}
+  .phead h1{margin:0;font-size:17px;font-weight:600}
+  .phead p{margin:4px 0 0;color:var(--muted);font-size:12.5px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:var(--r)}
+  .card>.hd{display:flex;align-items:center;justify-content:space-between;gap:10px;
+    padding:11px 14px;border-bottom:1px solid var(--border-soft)}
+  .card>.hd h2{margin:0;font-size:13px;font-weight:600}
+  .card>.hd .sub{color:var(--faint);font-size:11.5px}
+  .card>.bd{padding:14px}
+  .btn{display:inline-flex;align-items:center;gap:7px;padding:8px 14px;border-radius:var(--r-sm);
+    background:var(--primary);color:var(--on-primary);font-size:13px;font-weight:500}
+  .btn:hover{background:var(--primary-h)}
+  .btn.ghost{background:transparent;border:1px solid var(--border);color:var(--fg)}
+  .btn.ghost:hover{background:var(--surface)}
+  .btn.sm{padding:5px 10px;font-size:12px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .watch{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px}
+  @media (max-width:1180px){.watch{grid-template-columns:1fr}}
+  .stage{position:relative;background:#000;border:1px solid var(--border);
+    border-radius:var(--r);overflow:hidden;aspect-ratio:16/9;display:flex;
+    align-items:center;justify-content:center}
+  .stage video{width:100%;height:100%;object-fit:contain;background:#000}
+  .stage .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    color:#5b6472;font-size:12.5px;letter-spacing:.1em;text-align:center;padding:20px}
+  .subs{position:absolute;left:0;right:0;bottom:7%;display:flex;flex-direction:column;
+    align-items:center;gap:5px;padding:0 5%;pointer-events:none}
+  .subs.top{bottom:auto;top:6%}
+  .sub-main{background:rgba(0,0,0,.74);padding:7px 15px;border-radius:9px;font-size:21px;
+    line-height:1.42;text-align:center;max-width:100%;text-shadow:0 1px 3px #000;
+    border:1px solid rgba(255,255,255,.08)}
+  .sub-src{background:rgba(0,0,0,.55);padding:3px 11px;border-radius:7px;font-size:13px;
+    color:#c8cdd6;text-align:center;max-width:100%}
+  .sub-main:empty,.sub-src:empty{display:none}
+  .controls{display:flex;align-items:center;gap:10px;padding:9px 12px;background:var(--surface);
+    border:1px solid var(--border);border-top:0;border-radius:0 0 var(--r) var(--r);margin-top:-1px}
+  .controls .t{font-family:var(--mono);font-size:11.5px;color:var(--muted);flex:none}
+  .track{flex:1;height:5px;background:#000;border-radius:3px;position:relative;cursor:pointer}
+  .track .pos{position:absolute;inset:0;width:0;background:var(--primary);border-radius:3px}
+  .stream{display:flex;flex-direction:column;height:100%;min-height:320px}
+  .cuelist{flex:1;overflow:auto;padding:4px}
+  .cue{display:grid;grid-template-columns:50px 1fr;gap:9px;padding:8px 9px;border-radius:8px;
+    cursor:pointer;border-left:2px solid transparent;transition:.12s;
+    animation:cueIn .22s ease-out}
+  .cue:hover{background:var(--surface)}
+  .cue.cur{background:var(--sel);border-left-color:var(--primary)}
+  .cue .ts{font-family:var(--mono);font-size:11px;color:var(--faint);padding-top:2px}
+  .cue .zh{font-size:13.5px;line-height:1.5}
+  .cue .en{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .cue .zhtext{display:inline-block;border-radius:3px}
+  /* ★2026-12-21 字幕分步展示动画：新行淡入上滑、原文/译文更新时轻淡入（不整行闪） */
+  .cue .en.en-flash{animation:enIn .2s ease-out}
+  .cue .zhtext.zh-flash{animation:zhIn .22s ease-out}
+  .cue .zhtext.zh-hit{animation:zhHit .5s ease-out}
+  @keyframes cueIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  @keyframes enIn{from{opacity:.35}to{opacity:1}}
+  @keyframes zhIn{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
+  @keyframes zhHit{from{background:rgba(59,130,246,.22)}to{background:transparent}}
+  @media (prefers-reduced-motion:reduce){.cue,.cue .en.en-flash,.cue .zhtext.zh-flash,.cue .zhtext.zh-hit{animation:none}}
+  .cue{position:relative}
+  .copybtn{position:absolute;right:6px;top:6px;font-size:10.5px;padding:2px 6px;
+    border-radius:5px;border:1px solid var(--border);background:var(--surface);
+    color:var(--muted);opacity:0;transition:.12s}
+  .cue:hover .copybtn{opacity:1}
+  .copybtn:hover{color:var(--fg);border-color:var(--primary)}
+  .copybtn.done{color:#4ade80;border-color:rgba(34,197,94,.5);opacity:1}
+  .badge{display:inline-block;font-size:10px;padding:0 5px;border-radius:4px;margin-right:5px}
+  .badge.rev{background:rgba(245,158,11,.16);color:#fbbf24}
+  .badge.add{background:rgba(148,163,184,.14);color:#94a3b8}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:11.5px;color:var(--muted);margin-bottom:5px}
+  .field input,.field select{width:100%;background:var(--ws);color:var(--fg);
+    border:1px solid var(--border);border-radius:var(--r-sm);padding:7px 9px;font:inherit;font-size:12.5px}
+  .field input:focus,.field select:focus{outline:none;border-color:var(--primary);
+    box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:0 14px}
+  .switch{display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer}
+  .switch input{appearance:none;width:32px;height:18px;border-radius:999px;background:#333;
+    position:relative;transition:.16s;cursor:pointer;flex:none}
+  .switch input:checked{background:var(--primary)}
+  .switch input::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;
+    border-radius:50%;background:#fff;transition:.16s}
+  .switch input:checked::after{left:16px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--border-soft)}
+  th{color:var(--faint);font-weight:500;font-size:11.5px}
+  .kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:12.5px}
+  .kv span:first-child{color:var(--muted)}
+  .mono{font-family:var(--mono)} .muted{color:var(--muted)} .faint{color:var(--faint)}
+  .ok{color:var(--ok)} .warn{color:var(--warn)} .danger{color:var(--danger)}
+  .banner{display:flex;gap:9px;align-items:flex-start;padding:9px 11px;border-radius:8px;
+    font-size:12px;line-height:1.5;background:rgba(59,130,246,.09);
+    border:1px solid rgba(59,130,246,.3);color:#c7d7f5;margin-bottom:10px}
+  .banner.warn{background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.3);color:#fcd34d}
+  .tag{font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:4px;
+    background:var(--surface);border:1px solid var(--border);color:var(--muted)}
+  .stack>*+*{margin-top:12px} .mt12{margin-top:12px}
+  .srcsel{display:inline-flex;border:1px solid var(--border);border-radius:var(--r-sm);overflow:hidden}
+  .srcsel button{padding:5px 12px;font-size:12.5px;color:var(--muted);background:transparent}
+  .srcsel button.on{background:var(--sel);color:var(--fg)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand"><span class="dot"></span>
+      <div><b>实时字幕工作台</b><small>ASR · MT · TTS</small></div></div>
+    <nav class="nav" id="nav">
+      <button data-page="live" aria-current="page"><span class="ico">▶</span>实时字幕</button>
+      <button data-page="settings"><span class="ico">⚙</span>设置</button>
+      <button data-page="logs"><span class="ico">≡</span>运行记录</button>
+    </nav>
+    <hr>
+    <nav class="nav">
+      <button id="btnOverlay"><span class="ico">▣</span>桌面浮窗</button>
+    </nav>
+    <div class="foot" id="railFoot">未连接…</div>
+  </aside>
+
+  <div class="main">
+    <div class="resbar">
+      <span class="item">GPU <b id="rGpu">—</b><span class="meter" id="rGpuM"><i></i></span></span>
+      <span class="item">内存 <b id="rMem">—</b><span class="meter" id="rMemM"><i></i></span></span>
+      <span class="item">CPU <b id="rCpu">—</b></span>
+      <span class="item" id="rModels">驻留：—</span>
+      <span style="flex:1"></span>
+      <span class="item"><span class="chip" id="cMt">翻译服务</span></span>
+      <span class="item"><span class="chip" id="cCue">字幕 0</span></span>
+    </div>
+
+    <!-- ==================== 实时字幕 ==================== -->
+    <section class="page active" id="page-live">
+      <div class="phead">
+        <div><h1>实时字幕</h1>
+          <p>v1：会议录音回放 / 看 NSY 等直播，实时中文字幕（默认中文同传）。</p></div>
+        <div class="row">
+          <span class="srcsel">
+            <button id="srcAudio" class="on">系统声音</button>
+          </span>
+          <label class="switch"><input type="checkbox" id="swSrc" checked>原文</label>
+        </div>
+      </div>
+
+      <div class="watch">
+        <div>
+          <div class="stage" id="stage">
+            <div class="empty" id="stageEmpty">选择一个视频文件，或切到「系统声音」</div>
+            <video id="video" playsinline style="display:none"></video>
+            <div class="subs" id="subs">
+              <div class="sub-src" id="subSrc"></div>
+              <div class="sub-main" id="subMain"></div>
+            </div>
+          </div>
+          <div class="controls">
+            <button class="btn sm" id="btnPlay">▶ 播放</button>
+            <span class="t" id="tCur">00:00</span>
+            <div class="track" id="track"><div class="pos" id="pos"></div></div>
+            <span class="t" id="tDur">00:00</span>
+            <select class="btn ghost sm" id="speed" style="padding:4px 6px">
+              <option value="0.75">0.75×</option><option value="1" selected>1.0×</option>
+              <option value="1.25">1.25×</option><option value="1.5">1.5×</option>
+              <option value="2">2×</option></select>
+            <button class="btn ghost sm" id="btnFont">A-</button>
+            <span class="mono" id="fontVal" style="font-size:11.5px;color:var(--muted);min-width:30px;text-align:center">21</span>
+            <button class="btn ghost sm" id="btnFontUp">A+</button>
+            <button class="btn ghost sm" id="btnPos">上/下</button>
+          </div>
+
+          <div class="card mt12"><div class="bd">
+            <div class="grid3" id="openRow">
+              <div class="field" style="margin:0"><label>视频文件</label>
+                <div class="row">
+                  <input type="file" id="fileVideo" accept="video/*" style="font-size:11.5px;width:auto">
+                  <button class="btn sm" id="btnOpen">打开</button>
+                </div>
+              </div>
+              <div class="field" style="margin:0"><label>源语言（视频里说的是什么）</label>
+                <select id="selSource">
+                  <option value="auto">自动检测（推荐）</option>
+                  <option value="en">English</option>
+                  <option value="zh">中文</option>
+                  <option value="ja">日本語</option>
+                  <option value="ko">한국어</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0"><label>目标语言（翻成什么）</label>
+                <select id="selTarget">
+                  <option value="zh">→ 中文</option>
+                  <option value="en">→ English</option>
+                  <option value="ja">→ 日本語</option>
+                  <option value="ko">→ 한국어</option>
+                </select>
+              </div>
+              <div class="field" style="margin:0"><label>字幕粒度</label>
+                <select id="selMode">
+                  <option value="concat" selected>concat（匀速，长视频推荐）</option>
+                  <option value="cumulative">cumulative（连贯，但长视频会积压）</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid2" id="capRow" style="display:none">
+              <div class="field" style="margin:0">
+                <label>原声采集端点（高级，默认自动=系统默认输出）</label>
+                <div class="row">
+                  <select id="selDevice" style="flex:1"></select>
+                  <button class="btn ghost sm" id="btnTestDev">测试</button>
+                  <button class="btn ghost sm" id="btnReloadDev">刷新</button>
+                </div>
+              </div>
+              <div class="field" style="margin:0"><label>搜索设备（名称/频率/声道）</label>
+                <input type="text" id="devSearch" placeholder="如 蓝牙 / 44100 / 2ch"></div>
+              <div class="field" style="margin:0"><label>自定义设备 ID（可选，保存后出现在列表）</label>
+                <div class="row">
+                  <input type="text" id="devCustom" placeholder="粘贴设备 id" style="flex:1">
+                  <button class="btn ghost sm" id="btnAddDev">添加</button>
+                </div></div>
+              <div class="field" style="margin:0"><label>稳态分块（秒）· 首句另有 0.8s 快窗</label>
+                <input type="text" id="capChunk" value="3.0">
+              </div>
+            </div>
+            <div class="faint" id="devHint" style="font-size:11.5px;margin-top:6px;display:none"></div>
+            <div class="row" id="levelRow" style="display:none">
+              <span class="faint" style="font-size:11.5px">输入电平</span>
+              <div class="meter" style="width:180px;height:7px" id="levelMeter"><i></i></div>
+              <span class="faint" id="levelHint" style="font-size:11.5px">无声</span>
+            </div>
+            <div class="row mt12">
+              <button class="btn" id="btnStart">开始实时字幕</button>
+              <button class="btn ghost sm" id="btnStop">停止</button>
+              <button class="btn ghost sm" id="btnClose">关闭并清空</button>
+              <button class="btn ghost sm" id="btnSrt">导出 SRT</button>
+              <span class="faint" id="liveHint"></span>
+            </div>
+            <div id="progWrap" style="display:none;margin-top:10px">
+              <div class="row" style="justify-content:space-between">
+                <span class="faint" style="font-size:11.5px" id="progLabel">处理中…</span>
+                <span class="mono faint" style="font-size:11.5px" id="progPct">0%</span>
+              </div>
+              <div class="meter" style="width:100%;height:6px"><i id="progBar"></i></div>
+            </div>
+            <div class="row mt12" id="dubResultRow" style="display:none">
+              <span class="faint" style="font-size:11.5px">配音成品</span>
+              <a id="dubLink" class="btn ghost sm" href="#" target="_blank" download>下载 mp4</a>
+              <span class="faint" id="dubResultHint"></span>
+            </div>
+          </div></div>
+
+          <div class="card mt12">
+            <div class="hd"><h2>桌面浮窗</h2>
+              <span class="sub">置顶 · 鼠标穿透 · 可实时调节</span></div>
+            <div class="bd">
+              <div class="grid3">
+                <div class="field" style="margin:0"><label>字号 <b class="mono" id="ovFontVal">22</b></label>
+                  <input type="range" id="ovFont" min="12" max="48" value="22" style="width:100%"></div>
+                <div class="field" style="margin:0"><label>不透明度 <b class="mono" id="ovOpVal">0.82</b></label>
+                  <input type="range" id="ovOpacity" min="30" max="100" value="82" style="width:100%"></div>
+                <div class="field" style="margin:0"><label>纵向位置 <b class="mono" id="ovYVal">0.82</b></label>
+                  <input type="range" id="ovY" min="10" max="92" value="82" style="width:100%"></div>
+              </div>
+              <div class="row mt12">
+                <label class="switch"><input type="checkbox" id="ovSrc" checked>浮窗显示原文</label>
+                <button class="btn ghost sm" id="ovPosTop">上</button>
+                <button class="btn ghost sm" id="ovPosMid">中</button>
+                <button class="btn ghost sm" id="ovPosBot">下</button>
+                <button class="btn sm" id="btnOverlayOn">启动浮窗</button>
+                <button class="btn ghost sm" id="btnOverlayUnlock" title="解锁后左键拖动、滚轮调字号；再点一次恢复鼠标穿透">解锁拖动</button>
+                <button class="btn ghost sm" id="btnOverlayOff">关闭浮窗</button>
+                <span class="faint" id="ovHint">调节即时生效</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card mt12">
+            <div class="hd"><h2>同传配音 · 耳机听中文</h2>
+              <span class="sub">选档位即一键配好：原声自动采系统默认输出；有耳机时中文自动进耳机，无独立耳机时同端点播报期静音原声防自激；「播报档位=质量优先」时整句合成一次播，杜绝碎句</span></div>
+            <div class="bd">
+              <div class="row" style="justify-content:space-between">
+                <label class="switch"><input type="checkbox" id="voiceOn">开启译音播报</label>
+                <label class="switch" id="voiceMuteLabel"><input type="checkbox" id="voiceMute">译音替换原声（浏览器同步播放时静音原声）</label>
+              </div>
+              <div class="row mt12" id="presetRow" style="gap:8px;flex-wrap:wrap;align-items:center">
+                <span class="faint" style="font-size:12px;white-space:nowrap">一键同传档位：</span>
+                <button class="btn sm preset-btn" data-preset="clone_interp" title="Audio8 零样本克隆音色 + 整句门控">🎙 克隆同传 · 质量档</button>
+                <button class="btn sm ghost preset-btn" data-preset="llama_interp" title="Kokoro-82M 中文音色（llama.cpp），显存 +1.5GB，语速可控；v1 未随包带 Kokoro 模型，快速档随 v1.1 开放" disabled>⚡ llama 同传 · 快速档</button>
+                <button class="btn sm ghost preset-btn" data-preset="fast_interp" title="SAPI5 零显存兜底，音色机械">🔉 系统声 · 兜底档</button>
+                <button class="btn sm ghost preset-btn" data-preset="subtitle_only" title="只出字幕，不占 TTS 资源">💬 纯字幕</button>
+                <span class="faint" id="presetDesc" style="font-size:11.5px"></span>
+              </div>
+              <div class="faint" id="oneClickHint" style="font-size:11.5px;margin-top:6px;color:var(--faint);display:none">
+                选档位后直接「开始」即可，不用选设备：原声自动采系统默认输出；有耳机时译音自动进耳机，没有独立耳机时同端点播报期静音原声防自激。下方设备是高级覆盖，保持“自动”即可。
+              </div>
+              <div class="grid3 mt12">
+                <div class="field" style="margin:0" id="voiceModeField"><label>播出去向（视频模式）</label>
+                  <select id="voiceMode">
+                    <option value="browser">浏览器同步播放（默认输出）</option>
+                    <option value="device">指定设备（耳机，服务端播报）</option>
+                  </select></div>
+                <div class="field" style="margin:0" id="voiceDeviceField"><label>译音输出端点（高级，默认自动=耳机优先）</label>
+                  <select id="voiceDevice"></select></div>
+                <div class="field" style="margin:0"><label>播报档位</label>
+                  <select id="dubMode">
+                    <option value="sentence">质量优先：整句合成一次播（推荐）</option>
+                    <option value="immediate">低延迟：每句定稿立即播（可能碎）</option>
+                  </select></div>
+                <div class="field" style="margin:0"><label>译音音量 <b class="mono" id="voiceVolVal">1.0</b></label>
+                  <input type="range" id="voiceVol" min="0" max="100" value="100" style="width:100%"></div>
+              </div>
+              <div class="grid3 mt12" id="monitorRow" style="display:none">
+                <div class="field" style="margin:0"><label>同端点监听方式（系统声音）</label>
+                  <select id="monitorMode">
+                    <option value="auto">自动（默认：分频监听）</option>
+                    <option value="split">分频监听：译音单耳声道，播报期字幕不断流</option>
+                    <option value="mute">播报期静音原声（旧方案，字幕会停顿）</option>
+                  </select></div>
+                <div class="field" style="margin:0;display:none"><label>同传原声压减（页内视频）</label>
+                  <select id="duckSource">
+                    <option value="off">不压减（默认）</option>
+                    <option value="on_play">播报期压减</option>
+                    <option value="always">同传全程压减</option>
+                  </select></div>
+                <div class="field" style="margin:0;display:none"><label>压减目标音量 <b class="mono" id="duckLevelVal">0.00</b></label>
+                  <input type="range" id="duckLevel" min="0" max="50" value="0" style="width:100%"></div>
+              </div>
+              <div class="faint" id="duckHint" style="font-size:11.5px;margin-top:6px;display:none">
+                v1：页内视频原声压减后续待发布（依赖本地视频源）；系统声音同传的分频监听不受影响。
+              </div>
+              <div class="row mt12">
+                <button class="btn sm" id="btnVoiceBuild">生成译音轨</button>
+                <button class="btn ghost sm" id="btnVoicePreview">试听 3 秒</button>
+                <button class="btn ghost sm" id="btnVoicePlay">用耳机播报整轨</button>
+                <button class="btn ghost sm" id="btnVoiceStop">停止播报</button>
+                <span class="faint" id="voiceHint">先生成字幕，再生成译音轨</span>
+              </div>
+              <div class="legend" style="margin-top:8px;font-size:11.5px;color:var(--faint)">
+                系统声音（同传）：自动配置优先耳机；没有独立耳机时原声/译音同端点，默认<b>分频监听</b>——译音只播一个声道、采集只听对侧声道，播报期字幕不断流；声道自检检测到泄漏（如系统开了「单声道音频」/空间音效）时自动回退「播报期静音原声」并在状态栏提示。<br>
+                视频模式：浏览器模式译音轨与视频进度绑定；设备模式由服务端把整轨播到所选耳机。<br>
+                ⚠ 如果要在「画面外放、中文进耳机」的同时保留原声，请用下方「设备（高级）」把译音指定到耳机。
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card stream">
+          <div class="hd"><h2>字幕流</h2><span class="sub" id="cueCount">0 句</span></div>
+          <div class="cuelist" id="cuelist">
+            <div id="cueEmpty" style="padding:26px 14px;text-align:center;color:var(--faint);font-size:12.5px">
+              还没有字幕<br><span style="font-size:11.5px">点任意行可跳到该时刻</span></div>
+          </div>
+          <div class="hd" style="border-top:1px solid var(--border-soft);border-bottom:0">
+            <span class="sub">首原文 <b class="mono" id="mFirstSrc">—</b></span>
+            <span class="sub">首译文 <b class="mono" id="mFirst">—</b></span>
+            <span class="sub">MT <b class="mono" id="mMt">—</b></span>
+            <span class="sub">抖动 <b class="mono" id="mChurn">—</b></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ==================== 设置 ==================== -->
+    <section class="page" id="page-settings">
+      <div class="phead"><div><h1>设置</h1>
+        <p>启动级改动需重启管线；运行级即时生效。</p></div>
+        <button class="btn ghost sm" id="btnEnv">重新检查环境</button></div>
+      <div class="grid2">
+        <div class="card"><div class="hd"><h2>启动级</h2><span class="sub">需重启</span></div>
+          <div class="bd">
+            <div class="grid2">
+              <div class="field"><label>ASR</label><select id="cfgAsr">
+                <option value="local_qwen3_asr">local_qwen3_asr</option>
+                <option value="local_existing">local_existing</option>
+                <option value="cloud">cloud（预留）</option></select></div>
+              <div class="field"><label>TTS</label><select id="cfgTts">
+                <option value="pyttsx3">pyttsx3（0.5s / 零显存）</option>
+                <option value="qwen3_tts">qwen3_tts（克隆 / 17.3s）</option>
+                <option value="zonos3_tts">zonos3_tts（ZONOS3-Mini GGUF / 需实测）</option>
+                <option value="edge_tts">edge_tts</option>
+                <option value="cloud_tts">cloud_tts（Token Plan）</option></select></div>
+              <div class="field"><label>显存策略</label><select id="cfgVram">
+                <option value="serial">serial</option>
+                <option value="co-resident">co-resident</option></select></div>
+              <div class="field"><label>翻译（批量）</label><select id="cfgMt">
+                <option value="local_llm">local_llm</option>
+                <option value="passthrough">passthrough</option>
+                <option value="cloud">cloud（预留）</option></select></div>
+            </div>
+            <div class="banner warn">⚠ 应用启动级配置会中断当前任务并重新加载模型。</div>
+            <button class="btn" id="btnApplyStartup">应用并重启管线</button>
+            <span class="faint" id="startupHint"></span>
+          </div></div>
+        <div class="card"><div class="hd"><h2>运行级</h2><span class="sub">即时生效</span></div>
+          <div class="bd">
+            <div class="row" style="justify-content:space-between">
+              <label class="switch"><input type="checkbox" id="cfgStyleOn" checked>语气标签</label>
+              <label class="switch"><input type="checkbox" id="cfgSrcInSub" checked>字幕显示原文</label>
+            </div>
+            <div class="grid3 mt12">
+              <div class="field"><label>目标 WPM</label><input type="text" id="cfgWpm" value="165"></div>
+              <div class="field"><label>分段（秒）</label><input type="text" id="cfgSeg" value="8"></div>
+              <div class="field"><label>流式分块</label><input type="text" id="cfgStreamChunk" value="2.5"></div>
+            </div>
+            <button class="btn ghost sm" id="btnApplyRuntime">应用运行级配置</button>
+            <div class="kv mt12"><span>当前 TTS</span><b id="cfgTtsNow">—</b></div>
+            <div class="kv"><span>降级后</span><b class="faint">edge_tts（无克隆）</b></div>
+            <div class="row"><button class="btn ghost sm" id="btnDegrade">降级到 Edge TTS</button>
+              <button class="btn ghost sm" id="btnRestore">恢复本地 TTS</button></div>
+          </div></div>
+      </div>
+
+      <div class="card mt12">
+        <div class="hd"><h2>千问云端服务</h2>
+          <span class="sub">ASR / TTS；密钥仅存本机</span></div>
+        <div class="bd">
+          <div class="grid2">
+            <div>
+              <div class="field"><label>云端 ASR 地址</label>
+                <input type="text" id="cloudAsrBase"
+                  placeholder="https://dashscope.aliyuncs.com"></div>
+              <div class="field"><label>云端 ASR 模型</label>
+                <input type="text" id="cloudAsrModel" placeholder="qwen-audio-3.0-asr-flash"></div>
+              <div class="field"><label>API Key（留空则用密钥文件）</label>
+                <input type="password" id="cloudAsrKey" placeholder="sk-..."></div>
+              <div class="field"><label>本机密钥文件路径（可选）</label>
+                <input type="text" id="cloudKeyFile"
+                  placeholder="例如 D:\keys\qwen_api_key.txt（文件内只放 key 一行）"></div>
+              <button class="btn sm" id="btnTestAsr">测试云端 ASR</button>
+              <span class="faint" id="asrTestHint"></span>
+            </div>
+            <div>
+              <div class="field"><label>云端 TTS 地址（HTTP）</label>
+                <input type="text" id="cloudTtsWs"
+                  placeholder="https://你的网关（可选，云端兜底用）"></div>
+              <div class="field"><label>云端 TTS 模型 / 音色</label>
+                <div class="row">
+                  <input type="text" id="cloudTtsModel" placeholder="qwen-audio-3.0-tts-plus" style="flex:1">
+                  <input type="text" id="cloudTtsVoice" placeholder="longanhuan_v3.6" style="flex:1">
+                </div></div>
+              <div class="field"><label>测试文本</label>
+                <input type="text" id="cloudTtsText" value="你好，这是云端语音合成测试。"></div>
+              <button class="btn sm" id="btnTestTts">测试云端 TTS 并试听</button>
+              <span class="faint" id="ttsTestHint"></span>
+            </div>
+          </div>
+          <div class="banner" style="margin-top:10px">
+            密钥只写入本机 config.yaml / 也可从本机文件读取，不会出现在日志与响应里。
+            ASR 走 HTTP（multimodal-generation），TTS 走 DashScope SDK 的 WebSocket。
+          </div>
+        </div>
+      </div>
+
+      <div class="card mt12"><div class="hd"><h2>环境检查</h2>
+        <span class="sub" id="envHint">未检查</span></div>
+        <div class="bd"><table><thead><tr><th>项目</th><th>结果</th><th>说明</th></tr></thead>
+          <tbody id="envBody"><tr><td colspan="3" class="faint">点右上角「重新检查环境」</td></tr></tbody></table></div></div>
+    </section>
+
+    <!-- ==================== 运行记录 ==================== -->
+    <section class="page" id="page-logs">
+      <div class="phead"><div><h1>运行记录</h1>
+        <p>排错用。字段已白话化。</p></div>
+        <button class="btn ghost sm" id="btnRefreshLogs">刷新</button></div>
+      <div class="card"><div class="hd"><h2>最近处理</h2><span class="sub">最新 30 条</span></div>
+        <div class="bd"><table><thead><tr><th>时间</th><th>ASR</th><th>译文</th>
+          <th>标签</th><th>TTS</th><th>耗时</th></tr></thead>
+          <tbody id="histBody"><tr><td colspan="6" class="faint">暂无</td></tr></tbody></table></div></div>
+      <div class="card mt12"><div class="hd"><h2>日志</h2></div>
+        <div class="bd"><div class="mono faint" id="logBody"
+          style="font-size:11.5px;line-height:1.9;max-height:320px;overflow:auto">暂无</div></div></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const _stub = { textContent: "", value: "", checked: false, disabled: false, style: {}, classList: { add(){}, remove(){}, toggle(){} }, appendChild(){}, addEventListener(){}, remove(){}, files: [], innerHTML: "", onclick: null };
+const $ = id => document.getElementById(id) || _stub;
+const fmt = t => {
+  t = Math.max(0, t || 0);
+  const m = Math.floor(t / 60), s = Math.floor(t % 60);
+  return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+};
+const esc = s => String(s ?? "").replace(/[&<>]/g,
+  c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+/* 复制：优先 Clipboard API，非 https/localhost 时降级到 textarea */
+async function copyText(t) {
+  if (!t) return false;
+  try {
+    await navigator.clipboard.writeText(t);
+    return true;
+  } catch (e) {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = t; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e2) { return false; }
+  }
+}
+const rec_of = id => (cueById.get(id) || {}).data;
+
+/* ---------------- 导航 ---------------- */
+$("nav").addEventListener("click", e => {
+  const b = e.target.closest("button[data-page]"); if (!b) return;
+  [...$("nav").children].forEach(x => x.removeAttribute("aria-current"));
+  b.setAttribute("aria-current", "page");
+  document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+  $("page-" + b.dataset.page).classList.add("active");
+  if (b.dataset.page === "logs") refreshLogs();
+  if (b.dataset.page === "settings") loadConfig();
+});
+
+/* ---------------- 状态 ---------------- */
+let eventCount = 0;               // 事件计数（不存整包，避免长会议无界增长）
+const cueById = new Map();        // utterance_id → {el, data}
+let curSource = "audio";          // v1：默认系统声音；本地视频后续待发布
+let running = false;
+let stats = { firstSrc: null, first: null, mt: 0, n: 0, erased: 0, sourceN: 0 };
+const MAX_ROWS = 500;             // 长会议/直播：只保留最近 500 行 DOM
+let stickBottom = true;           // 是否跟随最新；用户上翻后暂停跟随
+(function () {
+  const l = $("cuelist");
+  if (!l) return;
+  l.addEventListener("scroll", () => {
+    stickBottom = (l.scrollHeight - l.scrollTop - l.clientHeight) < 48;
+  });
+})();
+function followBottom(force) {
+  if (!force && !stickBottom) return;
+  const l = $("cuelist");
+  if (l) l.scrollTop = l.scrollHeight;
+}
+
+/* ---------------- WebSocket ---------------- */
+let ws = null;
+function connectWS() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => $("railFoot").textContent = "已连接 · " + new Date().toLocaleTimeString();
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    const ev = m.type === "monitor" ? m : (m.event || m);
+    if (m.type === "monitor") onMonitor(m);
+    else onEvent(ev);
+  };
+  ws.onclose = () => {
+    $("railFoot").textContent = "连接断开，3s 重连…";
+    setTimeout(connectWS, 3000);
+  };
+}
+connectWS();
+
+function onMonitor(m) {
+  const g = m.gpu || {};
+  if (g.total_mib) {
+    $("rGpu").textContent = `${(g.used_mib / 1024).toFixed(1)}/${(g.total_mib / 1024).toFixed(1)}G`;
+    $("rGpuM").querySelector("i").style.width = (g.used_mib / g.total_mib * 100) + "%";
+    $("rGpuM").classList.toggle("hot", g.used_mib / g.total_mib > .82);
+  }
+  const s = m.sys || {};
+  if (s.available) {
+    $("rMem").textContent = `${s.mem_used_gb}/${s.mem_total_gb}G`;
+    $("rMemM").querySelector("i").style.width = s.mem_percent + "%";
+    $("rMemM").classList.toggle("hot", s.mem_percent > 88);
+    $("rCpu").textContent = s.cpu_percent + "%";
+  }
+  const mods = m.resident_models || [];
+  $("rModels").innerHTML = "驻留：" + (mods.length
+    ? mods.map(x => `<span class="chip on">${x.name} ${x.vram_gb || 0}G</span>`).join(" ")
+    : `<span class="chip">无</span>`);
+  const tts = (m.tts || {}).provider || "—";
+  $("cfgTtsNow").textContent = tts + ((m.tts || {}).supports_clone ? "（支持克隆）" : "（无克隆）");
+  const mtOk = true;
+  $("cMt").className = "chip " + (mtOk ? "on" : "warn");
+  $("cMt").textContent = "翻译服务在线";
+  const met = m.metrics || {};
+  $("dubMetrics").textContent = `${met.median_e2e_ms || 0} / ${met.p95_e2e_ms || 0} ms`;
+}
+
+/* ---------------- 事件 ---------------- */
+function onEvent(ev) {
+  if (!ev || !ev.type) return;
+  if (ev.type === "overlay_cfg") {
+    // 浮窗被拖动/滚轮调字号后回写的配置 → 同步滑杆，避免两边打架
+    if (ev.font != null) { $("ovFont").value = ev.font; $("ovFontVal").textContent = ev.font; }
+    if (ev.opacity != null) $("ovOpacity").value = Math.round(ev.opacity * 100);
+    if (ev.y_ratio != null) { $("ovY").value = Math.round(ev.y_ratio * 100); $("ovYVal").textContent = Number(ev.y_ratio).toFixed(2); }
+    if (ev.show_source != null) $("ovSrc").checked = !!ev.show_source;
+    if (ev.unlocked != null) {
+      ovUnlocked = !!ev.unlocked;
+      const b = $("btnOverlayUnlock");
+      if (b) b.textContent = ovUnlocked ? "锁定穿透" : "解锁拖动";
+      $("ovHint").textContent = ev.unlocked
+        ? "已解锁：左键拖动浮窗 · 滚轮调字号 · 完成后点「锁定穿透」"
+        : "已锁定鼠标穿透；拖动/缩放请点「解锁拖动」";
+    }
+    return;
+  }
+  if (ev.type === "voice_play") {
+    // ★同传原声压减：播报开始/结束驱动可听支路坡降/坡升（对账在 status 轮询里兜底）
+    lastVoicePlaying = !!ev.playing;
+    if (duckCfg.source === "on_play") applyDuck(!!ev.playing);
+    return;
+  }
+  if (ev.type === "source") { onSource(ev); return; }
+  if (ev.type === "cue") { onCue(ev); return; }
+  if (ev.type === "video_done" || ev.type === "stream_done") {
+    running = false; $("btnStart").disabled = false;
+    $("liveHint").textContent = "已完成";
+    if (ev.stats) {
+      $("mFirst").textContent = (ev.stats.first_subtitle_ms ?? "—") + "ms";
+      $("mChurn").textContent = (ev.stats.avg_erased_per_update ?? "—") + " 字/句";
+    }
+    return;
+  }
+  if (ev.type === "video_error" || ev.type === "stream_error" || ev.type === "capture_error") {
+    $("liveHint").textContent = "失败：" + (ev.error || "");
+    running = false; $("btnStart").disabled = false;
+    hideProgress();
+    return;
+  }
+  if (ev.type === "video_progress") {
+    showProgress("转码/入库 · " + (ev.phase || ""), ev.percent || 0);
+    return;
+  }
+  if (ev.type === "dub_progress") {
+    showProgress("配音合成 · " + (ev.phase || ""), ev.percent || 0);
+    return;
+  }
+  if (ev.type === "dub_done") {
+    hideProgress();
+    $("dubResultRow").style.display = "";
+    $("dubLink").href = ev.url || "#";
+    $("dubResultHint").textContent =
+      `${ev.placed}/${ev.total_cues} 句已配音 · ${ev.url || ""}`;
+    $("liveHint").textContent = "配音成品已生成，可下载";
+    return;
+  }
+  if (ev.type === "video_stopped") {
+    running = false; $("btnStart").disabled = false;
+    hideProgress();
+    $("liveHint").textContent = "已停止";
+    return;
+  }
+  if (ev.type === "log") {
+    const line = `[${new Date(ev.ts * 1000).toLocaleTimeString()}] ${ev.msg}`;
+    $("logBody").innerHTML = esc(line) + "<br>" + $("logBody").innerHTML;
+    return;
+  }
+  if (ev.type === "subtitle") onCue(Object.assign({ source_kind: "video" }, ev));
+}
+
+/* ---------------- 字幕渲染 ---------------- */
+function ensureRow(ev) {
+  const id = ev.utterance_id ?? 0;
+  let rec = cueById.get(id);
+  if (rec) return rec;
+  const el = document.createElement("div");
+  el.className = "cue";
+  el.dataset.utt = id;
+  el.innerHTML = `<div class="ts"></div>
+    <div><div class="zh"><span class="badge"></span><span class="zhtext"></span></div>
+    <div class="en"></div></div>
+    <button class="copybtn" title="复制这句译文">复制</button>`;
+  el.querySelector(".copybtn").onclick = async (e) => {
+    e.stopPropagation();
+    const btn = e.currentTarget;
+    const ok = await copyText(rec_of(id)?.translation || "");
+    btn.textContent = ok ? "已复制" : "失败";
+    btn.classList.toggle("done", ok);
+    setTimeout(() => { btn.textContent = "复制"; btn.classList.remove("done"); }, 1400);
+  };
+  el.onclick = () => {
+    const v = $("video");
+    if (curSource === "video" && v.src) {
+      v.currentTime = Number(rec_of(id)?.t_start) || 0;
+      showCueAt(v.currentTime);
+    }
+  };
+  const empty = $("cueEmpty"); if (empty) empty.remove();
+  $("cuelist").appendChild(el);
+  rec = { el, data: { utterance_id: id, t_start: 0, t_end: 0, source: "",
+                      translation: "", pending: false, is_final: false,
+                      revised: false, erased_chars: 0, asr_ms: 0, mt_ms: 0,
+                      srcRev: 0, trRev: 0 } };
+  cueById.set(id, rec);
+  // 长会议/直播：只保留最近 MAX_ROWS 行，淘汰最早行（行数据也删，避免 Map 无界）
+  while (cueById.size > MAX_ROWS) {
+    const k = cueById.keys().next().value;
+    const old = cueById.get(k);
+    if (old) old.el.remove();
+    cueById.delete(k);
+  }
+  return rec;
+}
+
+function updateCounts() {
+  const n = cueById.size;
+  $("cueCount").textContent = n + " 句";
+  $("cCue").className = "chip on";
+  $("cCue").textContent = "字幕 " + n;
+}
+
+/* P0：原文先显示。source 事件只更新原文行，不等待译文；译文到达后 cue 原位补丁。
+   ★2026-12-21 两步展示（参照上游 realtime-subtitle）：source/cue 均带单调 rev；
+   source 即时上屏（不被 MT 阻塞），cue 按 rev 原位替换译文，过期/迟到版本不覆盖更新显示。 */
+function onSource(ev) {
+  const rec = ensureRow(ev);
+  const d = rec.data;
+  const rev = Number(ev.rev) || 0;
+  if (rev && rev < (d.srcRev || 0)) return;      // 迟到的旧原文：不倒退
+  if (rev) d.srcRev = rev;
+  d.source = ev.source || "";
+  if (ev.t_start != null) d.t_start = Number(ev.t_start) || 0;
+  if (ev.t_end != null) d.t_end = Number(ev.t_end) || 0;
+  d.asr_ms = ev.asr_ms || 0;
+  d.source_final = !!ev.source_final;
+  d.pending = true; d.is_final = false; d.revised = false; d.erased_chars = 0;
+  const enEl = rec.el.querySelector(".en");
+  if (enEl.textContent !== d.source) {
+    enEl.textContent = d.source;
+    enEl.classList.remove("en-flash"); void enEl.offsetWidth;
+    enEl.classList.add("en-flash");     // 原文流式更新：轻淡入（不闪整行）
+  }
+  rec.el.querySelector(".badge").innerHTML = badge(d);
+  rec.el.querySelector(".ts").textContent = fmt(d.t_start);
+  stats.sourceN++;
+  if (stats.firstSrc == null && ev.latency_ms != null) {
+    stats.firstSrc = Number(ev.latency_ms) || 0;
+    $("mFirstSrc").textContent = Math.round(stats.firstSrc) + "ms";
+  }
+  updateCounts();
+  if (curSource === "audio") setSub(d.translation || d.source, d.source);
+  followBottom();
+}
+
+function onCue(ev) {
+  const rec = ensureRow(ev);
+  const d = rec.data;
+  const rev = Number(ev.rev) || 0;
+  const srcRev = d.srcRev || 0;
+  const trRev = d.trRev || 0;
+  // 原文：只有 cue 的 rev 不旧于当前显示的原文版本才覆盖（迟到的旧译文文本不倒退原文）
+  if (rev >= srcRev && ev.source != null) d.source = ev.source;
+  // 译文：接受比当前译文本更新的版本（在途译文即使原文已增长也可先展示；
+  // 绝不覆盖更晚已采用的版本）
+  if (rev >= trRev) {
+    if (ev.translation != null) d.translation = ev.translation || "";
+    d.trRev = Math.max(trRev, rev);
+    if (ev.mt_ms != null) d.mt_ms = ev.mt_ms || 0;
+    d.revised = !!ev.revised;
+    d.erased_chars = ev.erased_chars || 0;
+    eventCount++;
+    stats.n++; stats.mt += (ev.mt_ms || 0); stats.erased += (ev.erased_chars || 0);
+    if (stats.first == null) stats.first = (d.asr_ms || 0) + d.mt_ms;
+    $("mFirst").textContent = Math.round(stats.first) + "ms";
+    $("mMt").textContent = Math.round(stats.mt / Math.max(1, stats.n)) + "ms";
+    $("mChurn").textContent = (stats.erased / Math.max(1, stats.n)).toFixed(2) + " 字/句";
+  }
+  if (ev.t_start != null) d.t_start = Number(ev.t_start) || 0;
+  if (ev.t_end != null) d.t_end = Number(ev.t_end) || 0;
+  if (ev.asr_ms != null) d.asr_ms = ev.asr_ms || 0;
+  // 定稿：仅当本 cue 对应的是当前显示的原文版本（更新的原文还没译出来时保持「译…」）
+  if (ev.is_final && rev >= srcRev) d.is_final = true;
+  d.pending = (d.trRev || 0) < (d.srcRev || 0);
+  const enEl = rec.el.querySelector(".en");
+  const enNew = d.source || "";
+  if (enEl.textContent !== enNew) {
+    enEl.textContent = enNew;
+    enEl.classList.remove("en-flash"); void enEl.offsetWidth;
+    enEl.classList.add("en-flash");
+  }
+  const zhEl = rec.el.querySelector(".zhtext");
+  const zhNew = d.translation || "";
+  if (zhEl.textContent !== zhNew) {
+    zhEl.textContent = zhNew;
+    if (zhNew) {                          // 译文到达/修订：淡入；定稿时轻高亮一下
+      zhEl.classList.remove("zh-flash", "zh-hit"); void zhEl.offsetWidth;
+      zhEl.classList.add(ev.is_final ? "zh-hit" : "zh-flash");
+    }
+  }
+  rec.el.querySelector(".badge").innerHTML = badge(d);
+  rec.el.querySelector(".ts").textContent = fmt(d.t_start);
+  updateCounts();
+  if (curSource === "audio") {          // 系统声音：直接显示最新一句
+    setSub(d.translation || d.source, d.source);
+  } else {
+    showCueAt($("video").currentTime || 0);
+  }
+  followBottom();
+}
+
+function badge(ev) {
+  if (ev.pending) return `<span class="badge rev">译…</span>`;
+  if (ev.is_final) return `<span class="badge add">定稿</span>`;
+  if (ev.revised) return `<span class="badge rev">改−${ev.erased_chars || 0}</span>`;
+  return `<span class="badge add">续</span>`;
+}
+function setSub(main, src) {
+  $("subMain").textContent = main || "";
+  $("subSrc").textContent = $("swSrc").checked ? (src || "") : "";
+}
+
+/* 按播放进度命中字幕 */
+function showCueAt(t) {
+  let hit = null;
+  for (const [, rec] of cueById) {
+    const c = rec.data;
+    const s = Number(c.t_start) || 0, e = Number(c.t_end) || 0;
+    if (t + 0.05 >= s && t <= Math.max(e, s + 1.2)) hit = c;
+  }
+  if (!hit && cueById.size) {
+    // 落点在两句之间：保留上一句
+    let best = null, bs = -1;
+    for (const [, rec] of cueById) {
+      const s = Number(rec.data.t_start) || 0;
+      if (s <= t + 0.05 && s > bs) { bs = s; best = rec.data; }
+    }
+    hit = best;
+  }
+  setSub(hit ? hit.translation : "", hit ? hit.source : "");
+  document.querySelectorAll(".cue").forEach(el => {
+    el.classList.toggle("cur", hit && el.dataset.utt == (hit.utterance_id ?? 0));
+  });
+}
+
+/* ---------------- 视频 ---------------- */
+$("video").addEventListener("timeupdate", () => {
+  const v = $("video");
+  $("tCur").textContent = fmt(v.currentTime);
+  $("tDur").textContent = fmt(v.duration || 0);
+  $("pos").style.width = (v.duration ? v.currentTime / v.duration * 100 : 0) + "%";
+  if (curSource === "video") showCueAt(v.currentTime);
+  if ($("voiceOn").checked && $("voiceMode").value === "browser") syncVoice("drift");
+});
+$("video").addEventListener("play", () => {
+  $("btnPlay").textContent = "❚❚ 暂停";
+  if ($("voiceOn").checked && $("voiceMode").value === "browser") {
+    if ($("voiceMute").checked) $("video").muted = true;
+    syncVoice("play");
+  }
+});
+$("video").addEventListener("pause", () => {
+  $("btnPlay").textContent = "▶ 播放";
+  if ($("voiceOn").checked) syncVoice("pause");
+});
+$("btnPlay").onclick = () => {
+  const v = $("video");
+  if (!v.src) { $("liveHint").textContent = "先打开视频，或用系统声音"; return; }
+  v.paused ? v.play() : v.pause();
+};
+$("speed").onchange = e => {
+  $("video").playbackRate = Number(e.target.value);
+  if ($("voiceOn").checked) syncVoice("rate");
+};
+$("track").onclick = e => {
+  const v = $("video"); if (!v.duration) return;
+  const r = e.currentTarget.getBoundingClientRect();
+  v.currentTime = (e.clientX - r.left) / r.width * v.duration;
+  if ($("voiceOn").checked) syncVoice("seek");
+};
+/* 字号：页面浮层 + 桌面浮窗联动，可自由设置（12–48） */
+let subFont = 21;
+function setFont(px) {
+  subFont = Math.max(12, Math.min(48, Math.round(px)));
+  $("subMain").style.fontSize = subFont + "px";
+  $("fontVal").textContent = subFont;
+  $("ovFont").value = subFont;
+  $("ovFontVal").textContent = subFont;
+  pushOverlayCfg();
+  try { localStorage.setItem("subFont", subFont); } catch (e) { }
+}
+$("btnFont").onclick = () => setFont(subFont - 2);
+$("btnFontUp").onclick = () => setFont(subFont + 2);
+$("ovFont").oninput = e => setFont(Number(e.target.value));
+$("btnPos").onclick = () => $("subs").classList.toggle("top");
+$("swSrc").onchange = () => showCueAt($("video").currentTime || 0);
+
+/* ---------------- 桌面浮窗（实时调节） ---------------- */
+function overlayCfg() {
+  return {
+    font: subFont,
+    opacity: Number($("ovOpacity").value) / 100,
+    y_ratio: Number($("ovY").value) / 100,
+    show_source: $("ovSrc").checked
+  };
+}
+let _cfgTimer = null;
+function pushOverlayCfg() {
+  clearTimeout(_cfgTimer);
+  _cfgTimer = setTimeout(() => {
+    fetch("/api/overlay/config", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(overlayCfg())
+    }).then(r => r.json()).then(r => {
+      $("ovHint").textContent = r.applied ? "已应用（浮窗正在更新）"
+        : "浮窗未启动，参数已记住";
+    }).catch(() => { });
+  }, 120);
+}
+$("ovOpacity").oninput = e => {
+  $("ovOpVal").textContent = (Number(e.target.value) / 100).toFixed(2);
+  pushOverlayCfg();
+};
+$("ovY").oninput = e => {
+  $("ovYVal").textContent = (Number(e.target.value) / 100).toFixed(2);
+  pushOverlayCfg();
+};
+$("ovSrc").onchange = pushOverlayCfg;
+function setOverlayY(v) {
+  $("ovY").value = v;
+  $("ovYVal").textContent = (v / 100).toFixed(2);
+  pushOverlayCfg();
+}
+$("ovPosTop").onclick = () => setOverlayY(12);
+$("ovPosMid").onclick = () => setOverlayY(50);
+$("ovPosBot").onclick = () => setOverlayY(84);
+let ovUnlocked = false;
+$("btnOverlayUnlock").onclick = async () => {
+  ovUnlocked = !ovUnlocked;
+  const r = await fetch("/api/overlay/config", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ unlocked: ovUnlocked })
+  }).then(x => x.json()).catch(() => ({ applied: false }));
+  $("btnOverlayUnlock").textContent = ovUnlocked ? "锁定穿透" : "解锁拖动";
+  $("ovHint").textContent = !r.applied
+    ? "浮窗未启动；启动后将按此状态（解锁/穿透）生效"
+    : (ovUnlocked
+      ? "已解锁：左键拖动浮窗 · 滚轮调字号 · 完成后点「锁定穿透」"
+      : "已锁定鼠标穿透");
+};
+$("btnOverlayOn").onclick = async () => {
+  // 先把当前滑杆值保存，再启动（启动时按已保存配置来）
+  await fetch("/api/overlay/config", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(overlayCfg())
+  }).catch(() => { });
+  const r = await fetch("/api/overlay/start", { method: "POST" }).then(x => x.json());
+  $("ovHint").textContent = r.ok ? ("浮窗已启动 pid=" + r.pid + "（可点「解锁拖动」移动/缩放）")
+    : ("失败: " + r.error);
+};
+$("btnOverlayOff").onclick = async () => {
+  await fetch("/api/overlay/stop", { method: "POST" });
+  $("ovHint").textContent = "浮窗已关闭";
+};
+
+$("srcVideo").onclick = () => switchSource("video");
+$("srcAudio").onclick = () => switchSource("audio");
+async function switchSource(kind) {
+  curSource = kind;
+  $("srcVideo").classList.toggle("on", kind === "video");
+  $("srcAudio").classList.toggle("on", kind === "audio");
+  $("openRow").style.display = kind === "video" ? "" : "none";
+  $("capRow").style.display = kind === "audio" ? "" : "none";
+  $("devHint").style.display = kind === "audio" ? "" : "none";
+  $("stageEmpty").style.display = kind === "video" ? "" : "none";
+  // 系统声音模式：播出去向/“替换原声”只属于视频浏览器链路；同传由服务端自动配端点
+  $("voiceModeField").style.display = kind === "video" ? "" : "none";
+  $("voiceMuteLabel").style.display = kind === "video" ? "" : "none";
+  $("oneClickHint").style.display = kind === "audio" ? "" : "none";
+  // 分频监听/原声压减只属于系统声音（同传采集）链路；v1：压减依赖页内视频，后续待发布
+  $("monitorRow").style.display = kind === "audio" ? "" : "none";
+  $("duckHint").style.display = "none";
+  if (kind === "audio") {
+    $("video").style.display = "none";
+    $("stageEmpty").style.display = "flex";
+    $("stageEmpty").textContent = "系统声音模式：默认自动采系统默认输出；有耳机时中文自动进耳机。点「开始实时字幕」即可，无需选设备（下方设备仅高级覆盖用）";
+    await loadDevices();
+    if (!$("voiceHint").textContent.includes("档位")) {
+      $("voiceHint").textContent = "选档位后直接「开始实时字幕」：设备自动配置，无需手动选择";
+    }
+  } else {
+    $("stageEmpty").textContent = "选择一个视频文件，或切到「系统声音」";
+  }
+}
+
+/* 设备列表：带采样率/声道，可搜索，且**不把默认绑定到某个具体耳机** */
+let DEVICES = [];
+function renderDeviceOptions() {
+  const sel = $("selDevice");
+  const q = ($("devSearch").value || "").trim().toLowerCase();
+  const prev = sel.value;
+  sel.innerHTML = "";
+  const sys = document.createElement("option");
+  sys.value = ""; sys.textContent = "↻ 自动：系统默认输出（原声从哪出就采哪）";
+  sel.appendChild(sys);
+  // 用户自己添加的设备（存本地）
+  let custom = [];
+  try { custom = JSON.parse(localStorage.getItem("capDevCustom") || "[]"); } catch (e) { }
+  const all = [...DEVICES, ...custom];
+  all.forEach(d => {
+    const fmt = d.formats && d.formats.length
+      ? d.formats.slice(0, 2).map(f => `${f.sample_rate}Hz/${f.channels}ch`).join(" ")
+      : (d.preferred || "");
+    const text = (d.is_headphones ? "🎧 " : "🔊 ") + d.name +
+      (fmt ? `  [${fmt}]` : "") + (d.custom ? "  (自定义)" : "");
+    if (q && !text.toLowerCase().includes(q) && !(d.id || "").toLowerCase().includes(q))
+      return;
+    const o = document.createElement("option");
+    o.value = d.id; o.textContent = text;
+    sel.appendChild(o);
+  });
+  if (sel.children.length === 1) {
+    const o = document.createElement("option");
+    o.value = ""; o.textContent = q ? "（没有匹配的设备）" : "（未发现回环设备）";
+    sel.appendChild(o);
+  }
+  // 只在用户上次明确选过时恢复，否则就是「跟随系统默认」
+  if (prev && [...sel.children].some(o => o.value === prev)) sel.value = prev;
+  else {
+    let saved = "";
+    try { saved = localStorage.getItem("capDevice") || ""; } catch (e) { }
+    if (saved && [...sel.children].some(o => o.value === saved)) sel.value = saved;
+  }
+}
+
+async function loadDevices() {
+  try {
+    const r = await fetch("/api/capture/devices").then(x => x.json());
+    DEVICES = r.loopback || [];
+    renderDeviceOptions();
+    const dflt = (DEVICES.find(d => d.id === r.default_speaker) || {}).name || "无";
+    if (!DEVICES.length && r.error) {
+      $("devHint").textContent = "枚举设备失败：" + r.error;
+      return;
+    }
+    $("devHint").textContent = `已发现 ${DEVICES.length} 个可回环设备（系统默认：${dflt}）`;
+    const sel = $("selDevice");
+    sel.onchange = () => {
+      try { localStorage.setItem("capDevice", sel.value); } catch (e) { }
+      $("devHint").textContent = sel.value
+        ? "已手动指定原声采集端点；重新「开始实时字幕」生效"
+        : "已恢复自动：采集系统默认输出（原声从哪出就采哪）";
+    };
+  } catch (e) { $("devHint").textContent = "枚举设备失败: " + e; }
+}
+
+$("devSearch").oninput = renderDeviceOptions;
+$("btnAddDev").onclick = () => {
+  const id = ($("devCustom").value || "").trim();
+  if (!id) { $("liveHint").textContent = "请粘贴设备 id"; return; }
+  let custom = [];
+  try { custom = JSON.parse(localStorage.getItem("capDevCustom") || "[]"); } catch (e) { }
+  if (!custom.some(d => d.id === id)) {
+    custom.push({ id, name: "我的手选设备", is_headphones: false,
+                  formats: [], preferred: "", custom: true });
+    try { localStorage.setItem("capDevCustom", JSON.stringify(custom)); } catch (e) { }
+  }
+  $("devCustom").value = "";
+  renderDeviceOptions();
+  $("devHint").textContent = "已添加自定义设备，可在列表里选中";
+};
+
+$("btnOpen").onclick = async () => {
+  const f = $("fileVideo").files[0];
+  if (!f) { $("liveHint").textContent = "请选择视频文件"; return; }
+  $("liveHint").textContent = "入库/转码中…";
+  showProgress("入库 · probe", 1);
+  $("dubResultRow").style.display = "none";
+  const fd = new FormData(); fd.append("file", f);
+  const r = await fetch("/api/video/open", { method: "POST", body: fd }).then(x => x.json());
+  hideProgress();
+  if (!r.ok) { $("liveHint").textContent = "打开失败：" + (r.error || ""); return; }
+  const v = $("video");
+  v.src = r.play_url; v.style.display = ""; $("stageEmpty").style.display = "none";
+  $("tDur").textContent = fmt(r.duration);
+  $("liveHint").textContent = `已打开 ${r.duration}s · ${r.mode}` +
+    (r.has_audio ? "" : " · 无音轨");
+  window.__videoId = r.video_id;
+  if (r.warnings && r.warnings.length) $("liveHint").textContent += " · " + r.warnings[0];
+};
+
+/* 同传时把「应用自己的视频」原声改道到采集端点：耳朵端点就只剩译音（真正的
+   “屏蔽原声、译音替换”）。浏览器按 label 匹配，需一次性授权拿 label。 */
+async function routeVideoSink(name) {
+  const v = $("video");
+  if (!v || !v.src || !v.setSinkId || !name) return "";
+  const norm = s => (s || "").toLowerCase().replace(/[\s()（）®™]/g, "");
+  try {
+    let outs = (await navigator.mediaDevices.enumerateDevices())
+      .filter(d => d.kind === "audiooutput");
+    if (outs.every(d => !d.label)) {           // 未授权时 label 为空 → 请求一次
+      try { (await navigator.mediaDevices.getUserMedia({ audio: true }))
+        .getTracks().forEach(t => t.stop()); } catch (e) { return ""; }
+      outs = (await navigator.mediaDevices.enumerateDevices())
+        .filter(d => d.kind === "audiooutput");
+    }
+    const hit = outs.find(d => d.label &&
+      (norm(d.label).includes(norm(name)) || norm(name).includes(norm(d.label))));
+    if (!hit) return "";
+    await v.setSinkId(hit.deviceId);
+    return hit.label;
+  } catch (e) { return ""; }
+}
+
+/* ---------------- 分频监听 / 原声压减（浏览器直采，★2026-12-21） ----------------
+ * 压减开启且原声=本页视频时，capture/start 带 browser_tap:true——服务端不开回环，
+ * 改由 /ws/capture_in 接收 AudioWorklet 直采帧（全音量，压减不影响识别）。
+ * 压减只动 WebAudio 可听支路 GainNode：压减窗口内原声仍进字幕（对照校验不断流）。
+ * 建图失败 → 回退 video.volume 压减并显性警示（此时压减期原声不进字幕）。 */
+let tapCtx = null, tapGain = null, tapWs = null;
+let tapActive = false, tapFallbackVol = false;
+let duckCfg = { source: "off", level: 0 };
+let duckOn = false, lastVoicePlaying = false;
+
+function sendTapFrame(f32) {
+  if (!tapActive || !tapWs || tapWs.readyState !== WebSocket.OPEN) return;
+  try { tapWs.send(f32.buffer); } catch (e) { }
+}
+function connectTapWs() {
+  try { if (tapWs) { tapWs.onclose = null; tapWs.close(); } } catch (e) { }
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  tapWs = new WebSocket(proto + "://" + location.host + "/ws/capture_in");
+  tapWs.binaryType = "arraybuffer";
+  tapWs.onopen = () => {
+    try {
+      tapWs.send(JSON.stringify({ type: "hello", sample_rate: tapCtx.sampleRate, channels: 1 }));
+    } catch (e) { }
+  };
+  tapWs.onclose = () => {
+    // 服务端已自动回退回环采集；这里只负责重连（页面还活着时）
+    if (tapActive) setTimeout(() => { if (tapActive) connectTapWs(); }, 1000);
+  };
+  tapWs.onerror = () => { };
+}
+function applyDuck(on) {
+  duckOn = !!on;
+  if (duckCfg.source === "off") on = false;
+  if (tapActive && tapGain && tapCtx) {
+    const now = tapCtx.currentTime, g = tapGain.gain;
+    try {
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(g.value, now);
+      g.linearRampToValueAtTime(on ? duckCfg.level : 1.0, now + 0.15);
+    } catch (e) { g.value = on ? duckCfg.level : 1.0; }
+  } else {
+    // 回退路径：element 音量（压减窗口内原声不进字幕——duckHint 已警示）
+    try { $("video").volume = on ? duckCfg.level : 1.0; } catch (e) { }
+  }
+}
+async function startBrowserTap(r) {
+  const v = $("video");
+  if (!v || !v.src) return false;
+  try {
+    if (!tapCtx) {
+      tapCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const srcNode = tapCtx.createMediaElementSource(v);
+      tapGain = tapCtx.createGain(); tapGain.gain.value = 1.0;
+      // 可听支路：分频时把原声送到译音对侧声道（分耳监听），否则立体声直通
+      const asrCh = (r.split_channel && r.split_channel.asr) || "";
+      if (asrCh) {
+        const splitter = tapCtx.createChannelSplitter(2);
+        const merger = tapCtx.createChannelMerger(2);
+        const idx = asrCh === "left" ? 0 : 1;
+        srcNode.connect(splitter);
+        splitter.connect(merger, 0, idx);   // L+R 求和进单侧（merger 同口叠加）
+        splitter.connect(merger, 1, idx);
+        merger.connect(tapGain);
+      } else {
+        srcNode.connect(tapGain);
+      }
+      tapGain.connect(tapCtx.destination);
+      // ASR 直采支路：在 gain 之前分叉，恒全音量
+      let tapNode;
+      if (tapCtx.audioWorklet && tapCtx.audioWorklet.addModule) {
+        await tapCtx.audioWorklet.addModule("/static/tap-processor.js");
+        tapNode = new AudioWorkletNode(tapCtx, "asr-tap");
+        tapNode.port.onmessage = (e) => sendTapFrame(e.data);
+        srcNode.connect(tapNode);
+      } else {
+        // 老浏览器兜底：ScriptProcessor（deprecated 但通用）
+        tapNode = tapCtx.createScriptProcessor(4096, 2, 2);
+        let pend = [], pendN = 0;
+        const need = Math.floor(tapCtx.sampleRate / 10);
+        tapNode.onaudioprocess = (e) => {
+          const inp = e.inputBuffer, n = inp.length;
+          const l = inp.getChannelData(0);
+          const rr = inp.numberOfChannels > 1 ? inp.getChannelData(1) : l;
+          const mix = new Float32Array(n);
+          for (let i = 0; i < n; i++) mix[i] = (l[i] + rr[i]) * 0.5;
+          pend.push(mix); pendN += n;
+          if (pendN >= need) {
+            const out = new Float32Array(pendN); let o = 0;
+            for (const a of pend) { out.set(a, o); o += a.length; }
+            pend = []; pendN = 0; sendTapFrame(out);
+          }
+        };
+        const silent = tapCtx.createGain(); silent.gain.value = 0;
+        srcNode.connect(tapNode); tapNode.connect(silent);
+        silent.connect(tapCtx.destination);   // ScriptProcessor 必须接输出才运转
+      }
+    }
+    if (tapCtx.state === "suspended") await tapCtx.resume();
+    connectTapWs();
+    tapActive = true; tapFallbackVol = false;
+    $("duckHint").textContent = "浏览器直采已启用：压减只影响监听，压减窗口内原声仍进字幕。";
+    if (duckCfg.source === "always") applyDuck(true);
+    return true;
+  } catch (e) {
+    tapActive = false; tapFallbackVol = true;
+    $("duckHint").textContent = "⚠ 浏览器直采建图失败（" + e.message +
+      "）；已回退元素音量压减——压减窗口内原声不进字幕";
+    if (duckCfg.source === "always") applyDuck(true);
+    return false;
+  }
+}
+function stopBrowserTap() {
+  tapActive = false;
+  try { applyDuck(false); } catch (e) { }
+  try { if (tapWs) { tapWs.onclose = null; tapWs.close(); tapWs = null; } } catch (e) { }
+  try { $("video").volume = 1.0; } catch (e) { }   // 回退路径一并复位
+  tapFallbackVol = false; duckOn = false; lastVoicePlaying = false;
+  // AudioContext 与图常驻复用：MediaElementSource 每元素仅能创建一次
+}
+$("duckLevel").oninput = () => {
+  duckCfg.level = Number($("duckLevel").value) / 100;
+  $("duckLevelVal").textContent = duckCfg.level.toFixed(2);
+  if (duckOn) applyDuck(true);
+};
+$("duckSource").onchange = () => {
+  duckCfg.source = $("duckSource").value;
+  if (duckCfg.source === "off") applyDuck(false);
+};
+
+$("btnStart").onclick = async () => {
+  $("btnStart").disabled = true;
+  $("liveHint").textContent = "启动中（首次会加载模型）…";
+  stats = { firstSrc: null, first: null, mt: 0, n: 0, erased: 0, sourceN: 0 };
+  $("mFirstSrc").textContent = "—";
+  try {
+    if (curSource === "video") {
+      if (!window.__videoId) { $("liveHint").textContent = "先点「打开」加载视频"; $("btnStart").disabled = false; return; }
+      const r = await fetch("/api/video/subtitles", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_id: window.__videoId,
+          source: $("selSource").value, target: $("selTarget").value,
+          mode: $("selMode").value, pace: "fast" })
+      }).then(x => x.json());
+      if (!r.ok) throw new Error(r.error || "启动失败");
+      $("liveHint").textContent = "生成中…可边播边看";
+      running = true;
+      $("video").play().catch(() => {});
+    } else {
+      const capBody = { target: $("selTarget").value,
+        source: $("selSource").value,
+        device_id: $("selDevice").value, chunk_sec: Number($("capChunk").value),
+        voice: $("voiceOn").checked,
+        dub_mode: $("dubMode").value,
+        preset: curPreset,
+        voice_device: $("voiceDevice").value };
+      // ★分频监听/原声压减（2026-12-21）
+      const monSel = $("monitorMode").value;
+      if (monSel !== "auto") capBody.monitor = monSel;
+      duckCfg = { source: $("duckSource").value,
+                  level: Number($("duckLevel").value) / 100 };
+      const videoLoaded = !!($("video") && $("video").src);
+      if (duckCfg.source !== "off" && $("voiceOn").checked) {
+        if (videoLoaded) {
+          capBody.duck_source = duckCfg.source;
+          capBody.duck_level = duckCfg.level;
+          capBody.browser_tap = true;   // 页内视频 → 浏览器直采（压减不影响字幕）
+        } else {
+          $("duckHint").textContent = "⚠ 原声压减需先在本页「打开」视频（外部应用声音压减暂不支持）；本次已忽略压减";
+        }
+      }
+      const r = await fetch("/api/capture/start", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(capBody)
+      }).then(x => x.json());
+      if (!r.ok) throw new Error(r.error || "启动失败");
+      // 同传端点回显：耳朵端点只出译音，原声改采独立设备——让用户知道把视频放哪
+      if (r.browser_tap) {
+        // 浏览器直采：不做 routeVideoSink（可听路由 WebAudio 图渲染到默认输出）
+        const ok = await startBrowserTap(r);
+        $("video").style.display = ""; $("stageEmpty").style.display = "none";
+        $("video").play().catch(() => { });
+        const cn = r.clone_note ? "；" + r.clone_note : "";
+        $("liveHint").textContent = (ok ? "同传中（浏览器直采）：" : "同传中（直采回退）：") +
+          (r.interp_note || "") + cn;
+      } else if (r.voice) {
+        const cn = r.clone_note ? "；" + r.clone_note : "";
+        let hint = "采集中… " + (r.interp_note ||
+          `译音→${r.voice_name || "所选设备"}；原声采集←${r.capture_name || "所选设备"}`) + cn;
+        if (r.split_selfcheck_pending) hint += "（分频自检中…）";
+        $("liveHint").textContent = hint;
+        // 若原声就是本页已加载的视频 → 直接把它的声音改道到采集端点（全自动替换）
+        const moved = await routeVideoSink(r.capture_name);
+        if (moved) {
+          $("video").style.display = ""; $("stageEmpty").style.display = "none";
+          $("video").play().catch(() => { });
+          $("liveHint").textContent = `同传中：本页原声已改道「${r.capture_name}」，` +
+            `你的耳朵（${r.voice_name || "所选设备"}）只出中文译音` + cn;
+        }
+      } else {
+        $("liveHint").textContent = "采集中…" + (r.interp_note || "（若电平一直无声，换一个设备试试）");
+      }
+      running = true;
+    }
+  } catch (e) {
+    $("liveHint").textContent = "失败：" + e.message;
+    $("btnStart").disabled = false;
+  }
+};
+
+/* ---------------- 同传配音：耳机听中文 ---------------- */
+let voiceAudio = null, voiceUrl = null;
+
+async function loadVoiceDevices() {
+  try {
+    const r = await fetch("/api/voice/devices").then(x => x.json());
+    const sel = $("voiceDevice");
+    const prev = sel.value;
+    sel.innerHTML = "";
+    // 第一项＝自动：有独立耳机优先送耳机；没有则回默认/采集端点（同端点播报期静音）
+    const sys = document.createElement("option");
+    sys.value = ""; sys.textContent = "↻ 自动：耳机优先（无耳机则默认输出/同端点静音）";
+    sel.appendChild(sys);
+    (r.devices || []).forEach(d => {
+      const o = document.createElement("option");
+      o.value = d.id;
+      o.textContent = (d.is_virtual ? "⚠ " : (d.is_headphones ? "🎧 " : "🔊 ")) +
+        d.name + (d.is_virtual ? "（虚拟设备，可能无声/阻塞）" : "");
+      sel.appendChild(o);
+    });
+    if (prev && [...sel.children].some(o => o.value === prev)) sel.value = prev;
+  } catch (e) { }
+}
+
+function ensureVoiceAudio() {
+  if (voiceAudio) return voiceAudio;
+  voiceAudio = new Audio();
+  voiceAudio.preload = "auto";
+  voiceAudio.volume = Number($("voiceVol").value) / 100;
+  // 必须把播放失败暴露出来：之前静默失败 + 静音原声 = 用户什么也听不到
+  voiceAudio.addEventListener("error", () => {
+    const code = voiceAudio.error ? voiceAudio.error.code : "?";
+    $("voiceHint").textContent =
+      `译音音频加载失败(code=${code})：检查译音轨是否已生成、路径是否可访问`;
+  });
+  voiceAudio.addEventListener("playing", () => {
+    $("voiceHint").textContent = "译音播放中…";
+    if ($("voiceMute").checked) $("video").muted = true;
+  });
+  voiceAudio.addEventListener("ended", () => {
+    if ($("voiceMute").checked) $("video").muted = false;
+  });
+  return voiceAudio;
+}
+
+/* 等音频可播再操作，避免 currentTime 赋值早于元数据加载而失败 */
+function whenVoiceReady(cb, tries = 0) {
+  const a = voiceAudio;
+  if (!a) return;
+  if (a.readyState >= 2) { cb(a); return; }
+  if (tries > 60) { $("voiceHint").textContent = "译音轨加载超时"; return; }
+  setTimeout(() => whenVoiceReady(cb, tries + 1), 100);
+}
+
+/* 音轨与视频进度绑定：播放/暂停/拖动/倍速都跟着走 */
+function syncVoice(action) {
+  const v = $("video");
+  if (!voiceUrl) return;
+  const a = ensureVoiceAudio();
+  if (action === "play") {
+    whenVoiceReady(av => {
+      try { av.currentTime = v.currentTime; } catch (e) { }
+      av.play().catch(err => {
+        $("voiceHint").textContent =
+          "浏览器阻止了自动播放（" + (err && err.name) + "）：点「试听 3 秒」先激活一次";
+      });
+    });
+    return;
+  }
+  if (!a) return;
+  try {
+    if (action === "pause") a.pause();
+    else if (action === "seek") {
+      whenVoiceReady(av => { try { av.currentTime = v.currentTime; } catch (e) { } });
+      if (!v.paused) syncVoice("play");
+    } else if (action === "rate") a.playbackRate = v.playbackRate;
+    else if (action === "drift") {
+      if (!v.paused && Math.abs(a.currentTime - v.currentTime) > 0.35) {
+        try { a.currentTime = v.currentTime; } catch (e) { }
+      }
+    }
+  } catch (e) { }
+}
+
+$("voiceVol").oninput = e => {
+  $("voiceVolVal").textContent = (Number(e.target.value) / 100).toFixed(1);
+  if (voiceAudio) voiceAudio.volume = Number(e.target.value) / 100;
+};
+$("voiceMute").onchange = e => { $("video").muted = e.target.checked && $("voiceOn").checked; };
+$("voiceMode").onchange = () => {
+  $("voiceHint").textContent = $("voiceMode").value === "device"
+    ? "设备模式：整轨由服务端播到所选耳机（不随视频拖动）"
+    : "浏览器模式：与视频进度绑定";
+};
+$("voiceOn").onchange = async e => {
+  if (e.target.checked) {
+    // 系统声音（同传）模式：没有「视频译音轨」这回事，播报由采集任务按句合成。
+    // 之前这里强制先生成译音轨 → 无视频时必然失败并把勾选弹回，用户看到的
+    // 就是「同传配音按钮根本打不开」。
+    if (curSource === "audio") {
+      if (running) {
+        // ★2026-12-21 运行中开启：服务端重载 TTS（Audio8 冷加载较慢）并继续对后续定稿播报
+        $("voiceHint").textContent = "正在开启译音播报（加载 TTS 引擎，Audio8 首次可能约 1 分钟）…";
+        $("voiceOn").disabled = true;
+        try {
+          const r = await fetch("/api/capture/voice", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled: true })
+          }).then(x => x.json());
+          if (!r.ok) throw new Error(r.error || "开启失败");
+          $("voiceHint").textContent =
+            "译音播报已开启：对后续定稿恢复播报" + (r.provider ? `（${r.provider}）` : "");
+        } catch (err) {
+          e.target.checked = false;
+          $("voiceHint").textContent = "开启译音播报失败：" + err.message;
+        } finally { $("voiceOn").disabled = false; }
+        return;
+      }
+      $("voiceHint").textContent =
+        "同传播报已开启：设备会自动配置——原声采集=系统默认输出；译音优先送耳机，" +
+        "没有独立耳机时同端点默认分频监听（译音单耳声道，播报期字幕不断流）。" +
+        "点「开始实时字幕」即可，无需再选设备；要指定耳机可在下方「设备（高级）」改。";
+      return;
+    }
+    if (!voiceUrl) await $("btnVoiceBuild").onclick();
+    if (!voiceUrl) { e.target.checked = false; return; }
+    // 不在开启瞬间就静音：等译音真的开始播（playing 事件）再静音原声
+    syncVoice("play");
+    $("voiceHint").textContent = "译音播报已开启";
+  } else {
+    if (curSource === "audio" && running) {
+      // ★2026-12-21 运行中关闭：服务端立即停播（切当前声音+清队列）并卸载 GPU TTS
+      try {
+        const r = await fetch("/api/capture/voice", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: false })
+        }).then(x => x.json());
+        if (r.ok) $("voiceHint").textContent = "译音播报已关闭：已停止播放并卸载 TTS（字幕不受影响）";
+        else $("voiceHint").textContent = "关闭译音播报失败：" + (r.error || "");
+      } catch (err) { $("voiceHint").textContent = "关闭译音播报失败：" + err.message; }
+      try { applyDuck(false); } catch (err) { }
+      return;
+    }
+    if (voiceAudio) voiceAudio.pause();
+    $("video").muted = false;
+    // 视频设备模式：整轨由服务端播到耳机，关闭时同步停掉服务端播报
+    if (curSource === "video" && $("voiceMode").value === "device") {
+      try { await fetch("/api/voice/stop", { method: "POST" }); } catch (err) { }
+    }
+    $("voiceHint").textContent = "译音播报已关闭";
+  }
+};
+
+/* 试听：用一次用户手势激活音频（绕过浏览器自动播放限制），播 3 秒 */
+$("btnVoicePreview").onclick = async () => {
+  if (!voiceUrl) {
+    $("voiceHint").textContent = "先生成译音轨";
+    return;
+  }
+  const a = ensureVoiceAudio();
+  a.pause();
+  whenVoiceReady(av => {
+    const v = $("video");
+    const start = (v.currentTime && !isNaN(v.currentTime)) ? v.currentTime : 0;
+    try { av.currentTime = start; } catch (e) { }
+    av.play().then(() => {
+      $("voiceHint").textContent = `试听中（${start.toFixed(1)}s 起 3 秒）`;
+      setTimeout(() => { try { av.pause(); } catch (e) { } }, 3000);
+    }).catch(err => {
+      $("voiceHint").textContent = "试听被阻止：" + (err && err.name);
+    });
+  });
+};
+
+$("btnVoiceBuild").onclick = async () => {
+  if (!window.__videoId) { $("voiceHint").textContent = "先打开视频并生成字幕"; return; }
+  if (!cueById.size) { $("voiceHint").textContent = "还没有字幕，无法生成译音"; return; }
+  $("voiceHint").textContent = "合成译音轨中…";
+  showProgress("同传译音合成", 2);
+  try {
+    const r = await fetch("/api/video/voice", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video_id: window.__videoId })
+    }).then(x => x.json());
+    if (!r.ok) throw new Error(r.error || "失败");
+    voiceUrl = r.url;
+    const a = ensureVoiceAudio();
+    a.src = voiceUrl;
+    a.volume = Number($("voiceVol").value) / 100;
+    $("voiceHint").textContent =
+      `译音轨就绪：${r.placed}/${r.total_cues} 句 · ${r.duration}s · TTS=${r.tts}`;
+  } catch (e) {
+    $("voiceHint").textContent = "生成失败：" + e.message;
+  } finally { hideProgress(); }
+};
+
+$("btnVoicePlay").onclick = async () => {
+  if (!voiceUrl) { $("voiceHint").textContent = "先生成译音轨"; return; }
+  if ($("voiceMode").value === "browser") {
+    const v = $("video");
+    v.muted = $("voiceMute").checked;
+    v.currentTime = 0;
+    await v.play().catch(() => { });
+    syncVoice("play");
+    $("voiceHint").textContent = "浏览器同步播报中";
+    return;
+  }
+  const r = await fetch("/api/voice/play", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: voiceUrl, device_id: $("voiceDevice").value })
+  }).then(x => x.json());
+  $("voiceHint").textContent = r.ok ? "已交给耳机播报（整轨）" : ("播报失败：" + r.error);
+};
+
+$("btnVoiceStop").onclick = async () => {
+  if (voiceAudio) voiceAudio.pause();
+  await fetch("/api/voice/stop", { method: "POST" });
+  $("voiceHint").textContent = "已停止播报";
+};
+
+
+function showProgress(label, pct) {
+  $("progWrap").style.display = "";
+  $("progLabel").textContent = label;
+  $("progPct").textContent = Math.round(pct) + "%";
+  $("progBar").style.width = Math.max(0, Math.min(100, pct)) + "%";
+}
+function hideProgress() {
+  $("progWrap").style.display = "none";
+  $("progBar").style.width = "0%";
+}
+
+/* ---------------- 停止 / 关闭 ---------------- */
+function clearCues() {
+  eventCount = 0; cueById.clear();
+  $("cuelist").innerHTML =
+    `<div id="cueEmpty" style="padding:26px 14px;text-align:center;color:var(--faint);font-size:12.5px">
+      还没有字幕<br><span style="font-size:11.5px">点任意行可跳到该时刻</span></div>`;
+  $("cueCount").textContent = "0 句";
+  $("cCue").textContent = "字幕 0";
+  $("subMain").textContent = ""; $("subSrc").textContent = "";
+  stats = { firstSrc: null, first: null, mt: 0, n: 0, erased: 0, sourceN: 0 };
+  $("mFirstSrc").textContent = "—"; $("mFirst").textContent = "—"; $("mMt").textContent = "—"; $("mChurn").textContent = "—";
+}
+
+$("btnStop").onclick = async () => {
+  running = false; $("btnStart").disabled = false;
+  try {
+    await fetch(curSource === "video" ? "/api/video/stop" : "/api/capture/stop",
+      { method: "POST" });
+  } catch (e) { }
+  hideProgress();
+  // 停止同传：若曾把本页视频改道到采集端点，恢复默认输出（否则视频会没声音）
+  if (curSource === "audio" && $("video").src && $("video").setSinkId) {
+    try { await $("video").setSinkId(""); } catch (e) { }
+  }
+  // ★浏览器直采/压减：恢复可听增益、关直采 WS（服务端自动回退回环，会话已结束无影响）
+  stopBrowserTap();
+  $("liveHint").textContent = "已停止（字幕保留，可导出；点「关闭并清空」可清除）";
+  $("levelRow").style.display = "none";
+};
+
+$("btnClose").onclick = async () => {
+  await $("btnStop").onclick();
+  try {
+    $("video").pause();
+    $("video").removeAttribute("src");
+    $("video").load();
+  } catch (e) { }
+  $("video").style.display = "none";
+  $("stageEmpty").style.display = "flex";
+  $("stageEmpty").textContent = "已关闭。选择视频或切到「系统声音」重新开始";
+  window.__videoId = null;
+  clearCues();
+  $("dubResultRow").style.display = "none";
+  $("liveHint").textContent = "已关闭";
+};
+
+/* ---------------- 配音成品 ---------------- */
+$("btnDubVideo").onclick = async () => {
+  if (!window.__videoId) { $("liveHint").textContent = "先打开视频并生成字幕"; return; }
+  if (!cueById.size) { $("liveHint").textContent = "还没有字幕，无法配音"; return; }
+  $("btnDubVideo").disabled = true;
+  $("liveHint").textContent = "配音合成中（逐句 TTS → 铺回视频）…";
+  showProgress("配音准备中…", 1);
+  try {
+    const r = await fetch("/api/video/dub", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ video_id: window.__videoId })
+    }).then(x => x.json());
+    if (!r.ok) throw new Error(r.error || "失败");
+    $("dubResultRow").style.display = "";
+    $("dubLink").href = r.url;
+    $("dubResultHint").textContent = `${r.placed}/${r.total_cues} 句 · TTS=${r.tts} · ${r.url}`;
+    $("liveHint").textContent = "配音成品已生成";
+  } catch (e) {
+    $("liveHint").textContent = "配音失败：" + e.message;
+  } finally {
+    $("btnDubVideo").disabled = false;
+    hideProgress();
+  }
+};
+
+/* ---------------- 采集电平（判断选没选对设备） ---------------- */
+setInterval(async () => {
+  if (curSource !== "audio") return;
+  try {
+    const s = await fetch("/api/capture/status").then(x => x.json());
+    // 采集线程自己报错了（例如蓝牙设备所有格式都打不开）必须显性提示
+    if (s.last_error) {
+      $("liveHint").textContent = "采集异常：" + s.last_error;
+      $("levelHint").textContent = "失败";
+      $("levelRow").style.display = "";
+      return;
+    }
+    if (!running && !s.running) return;
+    // ★压减对账：voice_play 事件丢失（播放错误路径无 on_done 回调）时不卡在压减态
+    if (duckCfg.source !== "off" && (tapActive || tapFallbackVol)) {
+      const playing = !!(s.voice && s.voice.playing);
+      if (playing !== lastVoicePlaying) lastVoicePlaying = playing;
+      if (duckCfg.source === "on_play" && playing !== duckOn) applyDuck(playing);
+      if (!s.running && duckOn) applyDuck(false);
+    }
+    $("levelRow").style.display = "";
+    const lvl = Math.min(1, Number(s.level || 0));
+    $("levelMeter").querySelector("i").style.width = (lvl * 100) + "%";
+    $("levelMeter").classList.toggle("hot", lvl > 0.85);
+    // 播报实况（第四轮）：播出数 / 滞后跳句 / 当前播放滞后秒数
+    let capTxt = `${s.cues || 0} 句 · ${s.device_name || ""}`;
+    const vv = s.voice;
+    if (vv && s.running) {
+      capTxt += ` · 播${vv.spoken || 0}`;
+      if (s.speak_skipped_lag) capTxt += ` · 滞后跳${s.speak_skipped_lag}`;
+      if (Number(vv.queued_sec || 0) > 0.5) capTxt += ` · 滞后${Number(vv.queued_sec).toFixed(1)}s`;
+    }
+    // ★分频监听/浏览器直采实况（2026-12-21）：降级/断流必须显性可见
+    if (s.running) {
+      if (s.monitor_mode === "split") capTxt += " · 分频";
+      else if (s.monitor_mode === "mute") capTxt += " · 播报期静音";
+      if (s.split && s.split.leak) capTxt += " · ⚠泄漏回退";
+      if (s.tap && s.tap.active) capTxt += ` · 直采${s.tap.fed_blocks || 0}`;
+      if (s.tap && s.tap.lost) capTxt += " · ⚠直采断流回环";
+    }
+    $("levelHint").textContent = lvl < 0.03
+      ? `无声（${s.device_name || "?"} ${s.record_format || ""}）→ 换一个设备试试`
+      : capTxt;
+  } catch (e) { }
+}, 800);
+
+/* 设备测试 / 刷新 */
+$("btnTestDev").onclick = async () => {
+  const id = $("selDevice").value;
+  $("liveHint").textContent = "测试设备中（0.8s）…";
+  const r = await fetch("/api/capture/test", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ device_id: id })
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (r.ok) {
+    $("liveHint").textContent = r.has_signal
+      ? `✔ ${r.device} 可用（${r.format}，rms=${r.rms}）`
+      : `⚠ ${r.device} 可打开（${r.format}）但当前无声：${r.hint}`;
+  } else {
+    $("liveHint").textContent = "✘ 设备不可用：" + (r.error || "");
+  }
+};
+$("btnReloadDev").onclick = () => loadDevices();
+
+
+$("btnSrt").onclick = () => {
+  if (!cueById.size) { $("liveHint").textContent = "还没有字幕可导出"; return; }
+  const rows = [...cueById.values()].map(r => r.data)
+    .sort((a, b) => (a.t_start || 0) - (b.t_start || 0));
+  const ts = t => {
+    t = Math.max(0, t || 0);
+    const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = Math.floor(t % 60);
+    const ms = Math.round((t - Math.floor(t)) * 1000);
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:`
+      + `${String(s).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
+  };
+  const srt = rows.map((c, i) =>
+    `${i + 1}\n${ts(c.t_start)} --> ${ts(c.t_end || (c.t_start + 1))}\n${c.translation}\n`
+  ).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([srt], { type: "text/plain;charset=utf-8" }));
+  a.download = "captions.srt"; a.click();
+};
+
+/* ---------------- 桌面浮窗 ---------------- */
+$("btnOverlay").onclick = async () => {
+  const st = await fetch("/api/overlay/status").then(x => x.json());
+  if (st.running) {
+    await fetch("/api/overlay/stop", { method: "POST" });
+    $("railFoot").textContent = "浮窗已关闭";
+  } else {
+    const r = await fetch("/api/overlay/start", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ font: 22, opacity: 0.82 })
+    }).then(x => x.json());
+    $("railFoot").textContent = r.ok ? "浮窗已启动（置顶穿透，pid=" + r.pid + "）"
+      : "浮窗启动失败: " + r.error;
+  }
+};
+
+
+/* ---------------- 设置 ---------------- */
+async function loadConfig() {
+  await fetch("/api/config").then(x => x.json()).then(r => {
+    const c = r.config;
+    $("cfgAsr").value = c.asr.provider;
+    $("cfgTts").value = c.tts.provider;
+    $("cfgVram").value = c.vram_policy;
+    $("cfgMt").value = c.translation.provider;
+    $("cfgStyleOn").checked = !!c.style_tagger.enabled;
+    $("cfgWpm").value = c.mpv.target_wpm;
+    $("cfgSeg").value = c.audio.segment_seconds;
+    $("cfgStreamChunk").value = c.stream?.chunk_sec ?? 2.5;
+    // 云端配置回填（密钥只显示掩码，不回显明文）
+    const ac = c.asr.cloud || {}, tc = c.tts.cloud || {};
+    $("cloudAsrBase").value = ac.base_url || "";
+    $("cloudAsrModel").value = ac.model || "";
+    $("cloudAsrKey").value = ac.api_key || "";
+    $("cloudKeyFile").value = ac.key_file || tc.key_file || "";
+    $("cloudTtsWs").value = tc.base_url || tc.ws_url || "";
+    $("cloudTtsModel").value = tc.model || "";
+    $("cloudTtsVoice").value = tc.voice || "";
+  }).catch(() => {});
+}
+
+/* 云端连通性测试 */
+$("btnTestAsr").onclick = async () => {
+  $("asrTestHint").textContent = "测试中（首次会加载本地 ASR 参考音）…";
+  await saveCloud(true);
+  const r = await fetch("/api/cloud/asr/test", { method: "POST",
+    headers: { "Content-Type": "application/json" }, body: "{}" })
+    .then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  $("asrTestHint").textContent = r.ok
+    ? `OK ${r.elapsed_ms}ms · ${r.model} · key=${r.key || "未配置"} · 「${(r.text || "").slice(0, 40)}」`
+    : ("失败: " + (r.error || "未知"));
+};
+
+$("btnTestTts").onclick = async () => {
+  $("ttsTestHint").textContent = "合成中…";
+  await saveCloud(true);
+  const r = await fetch("/api/cloud/tts/test", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text: $("cloudTtsText").value })
+  }).then(x => x.json()).catch(e => ({ ok: false, error: String(e) }));
+  if (!r.ok) { $("ttsTestHint").textContent = "失败: " + (r.error || "未知"); return; }
+  $("ttsTestHint").textContent =
+    `OK ${r.elapsed_ms}ms · ${r.model}/${r.voice} · ${(r.bytes / 1024).toFixed(0)}KB`;
+  try { new Audio(r.url).play(); } catch (e) { }
+};
+
+/* 云端参数：保存到配置（不重启，供测试与后续调用） */
+async function saveCloud(silent) {
+  const patch = {
+    "asr.cloud.base_url": $("cloudAsrBase").value,
+    "asr.cloud.model": $("cloudAsrModel").value,
+    "asr.cloud.api_key": $("cloudAsrKey").value,
+    "asr.cloud.key_file": $("cloudKeyFile").value,
+    "tts.cloud.base_url": $("cloudTtsWs").value,
+    "tts.cloud.model": $("cloudTtsModel").value,
+    "tts.cloud.voice": $("cloudTtsVoice").value,
+    "tts.cloud.key_file": $("cloudKeyFile").value,
+    "tts.cloud.api_key": $("cloudAsrKey").value,
+  };
+  const r = await fetch("/api/config/runtime", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patch })
+  }).then(x => x.json()).catch(() => ({ ok: false }));
+  if (!silent) $("startupHint").textContent = r.ok ? "云端参数已保存" : "保存失败";
+  return r.ok;
+}
+
+$("btnApplyStartup").onclick = async () => {
+  if (!confirm("会中断当前任务并重新加载模型，确定？")) return;
+  $("startupHint").textContent = "重启中…";
+  await saveCloud(true);
+  const r = await fetch("/api/config/startup", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patch: {
+      "asr.provider": $("cfgAsr").value, "tts.provider": $("cfgTts").value,
+      "vram_policy": $("cfgVram").value, "translation.provider": $("cfgMt").value
+    } })
+  }).then(x => x.json());
+  $("startupHint").textContent = r.ok ? "已重启:" + r.rebuild.asr + "/" + r.rebuild.tts : "失败";
+  runEnvCheck();
+};
+$("btnApplyRuntime").onclick = async () => {
+  const r = await fetch("/api/config/runtime", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patch: {
+      "style_tagger.enabled": $("cfgStyleOn").checked,
+      "mpv.target_wpm": Number($("cfgWpm").value),
+      "audio.segment_seconds": Number($("cfgSeg").value),
+      "stream.chunk_sec": Number($("cfgStreamChunk").value)
+    } })
+  }).then(x => x.json());
+  $("startupHint").textContent = r.ok ? "运行级已生效" : "失败";
+};
+$("btnDegrade").onclick = async () => {
+  const r = await fetch("/api/degrade/edge", { method: "POST" }).then(x => x.json());
+  alert(r.ok ? `已降级到 ${r.tts}（显存 ${r.gpu_used_mib} MiB）` : "失败: " + r.error);
+};
+$("btnRestore").onclick = async () => {
+  const r = await fetch("/api/restore/local", { method: "POST" }).then(x => x.json());
+  alert(r.ok ? `已恢复 ${r.tts}` : "失败: " + r.error);
+};
+async function runEnvCheck() {
+  $("envHint").textContent = "检查中…";
+  const r = await fetch("/api/envcheck", { method: "POST" }).then(x => x.json());
+  $("envHint").textContent = (r.ok ? "通过" : "有阻断项") + ` · ${r.elapsed_ms}ms`;
+  $("envBody").innerHTML = (r.items || []).map(i => {
+    const cls = i.level === "pass" ? "on" : (i.level === "warn" ? "warn" : "warn");
+    const txt = i.level === "pass" ? "通过" : (i.level === "warn" ? "警告" : "阻断");
+    return `<tr><td>${esc(i.label)}</td><td><span class="chip ${cls}">${txt}</span></td>
+      <td class="faint mono" style="font-size:11.5px">${esc(i.detail)}
+      ${i.fix ? `<div class="faint">↳ ${esc(i.fix)}</div>` : ""}</td></tr>`;
+  }).join("");
+}
+$("btnEnv").onclick = runEnvCheck;
+
+/* ---------------- 运行记录 ---------------- */
+async function refreshLogs() {
+  const s = await fetch("/api/state").then(x => x.json());
+  const hist = s.history || [];
+  $("histBody").innerHTML = hist.length ? hist.slice().reverse().map(r => `
+    <tr><td class="mono">${fmt(r.index)}</td><td>${esc(r.asr_text).slice(0, 46)}</td>
+    <td>${esc(r.mt_text).slice(0, 46)}</td><td class="mono">${esc((r.tags || []).join(","))}</td>
+    <td class="mono">${esc(r.tts_provider)}</td><td class="mono">${r.e2e_ms}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="faint">暂无</td></tr>`;
+  const logs = s.logs || [];
+  $("logBody").innerHTML = logs.length ? logs.slice().reverse().map(l =>
+    `[${new Date(l.ts * 1000).toLocaleTimeString()}] ${esc(l.msg)}`).join("<br>")
+    : "暂无";
+  const t = s.task || {};
+  $("dubState").textContent = t.run_id ? `${t.name || t.run_id}` : (s.status || "idle");
+  $("dubProg").textContent = t.segments_total ? `${t.segments_done}/${t.segments_total}` : "—";
+}
+$("btnRefreshLogs").onclick = refreshLogs;
+
+/* ---------------- 一键同传档位（presets） ----------------
+   点一下 = 整套配置（播报开关/引擎/门控档位）；capture/start 带 preset 名，
+   服务端从 config.presets 解析 tts_provider/dub_mode/gate_min_chars。
+   高级用户仍可手动改下面的「播报档位」等控件（body 显式字段优先于预设）。 */
+let PRESETS = [];
+let curPreset = "";
+async function loadPresets() {
+  try {
+    const j = await (await fetch("/api/presets")).json();
+    PRESETS = j.presets || [];
+  } catch (e) { PRESETS = []; }
+  applyPreset("clone_interp");   // 默认档 = 克隆同传（与 config 默认一致）
+}
+function applyPreset(id) {
+  const p = PRESETS.find(x => x.id === id);
+  if (!p) { curPreset = ""; return; }
+  curPreset = id;
+  document.querySelectorAll(".preset-btn").forEach(b => {
+    b.classList.toggle("ghost", b.dataset.preset !== id);
+  });
+  $("presetDesc").textContent = p.desc || "";
+  // 同步联动控件（不 dispatch change：视频模式下 voiceOn.onchange 会触发重建译音轨）
+  $("voiceOn").checked = !!p.voice;
+  if (p.dub_mode) $("dubMode").value = p.dub_mode;
+  if (curSource === "audio") {
+    $("voiceHint").textContent = p.voice
+      ? `档位「${p.label}」已就绪：点「开始实时字幕」即可，设备自动配置（原声=系统默认，译音=耳机优先/同端点静音），无需再选。`
+      : "档位「纯字幕 · 实时翻译」：点「开始实时字幕」即可，自动采集系统默认输出、不播报，无需选设备。";
+  }
+}
+document.querySelectorAll(".preset-btn").forEach(b => {
+  b.onclick = () => applyPreset(b.dataset.preset);
+});
+
+/* ---------------- init ---------------- */
+let _f = 21;
+try { _f = Number(localStorage.getItem("subFont")) || 21; } catch (e) { }
+setFont(_f);
+runEnvCheck();
+loadConfig();
+loadVoiceDevices();
+loadDevices();
+loadPresets();
+switchSource("audio");
+setInterval(refreshLogs, 8000);
+</script>
+</body>
+</html>

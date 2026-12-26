@@ -1,0 +1,1 @@
+把 Audio8-TTS-Preview-0.1b 整仓文件（含 model.safetensors/codec.pth/config.json/tokenizer.json/processing_arktts.py/modeling_arktts.py 等）放到本目录（见 ../模型下载说明.md 第3节）

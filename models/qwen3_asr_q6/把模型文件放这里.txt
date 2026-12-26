@@ -1,0 +1,1 @@
+把 Qwen3-ASR-1.7B.Q6_K.gguf 和 Qwen3-ASR-1.7B.mmproj-Q8_0.gguf 放到本目录（见 ../模型下载说明.md 第2节）

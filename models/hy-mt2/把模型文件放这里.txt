@@ -1,0 +1,1 @@
+把 Hy-MT2-1.8B-StreamRevise-v4-Q4_K_M.gguf 放到本目录（见 ../模型下载说明.md 第1节）

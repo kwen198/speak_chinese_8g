@@ -1,0 +1,29 @@
+# 大体积 / 本机物，不进 Git
+runtime/
+bin/
+models/**
+!models/模型下载说明.md
+!models/下载模型.py
+!models/*/
+!models/*/*.txt
+!models/*/.gitkeep
+logs/
+output/
+release/
+third_party/
+.conda_pkgs/
+__pycache__/
+*.pyc
+*.tmp
+.DS_Store
+
+# 个人 / 敏感
+config.local.yaml
+.env
+*.key
+*.pem
+
+# 演示素材：出厂参考音色入库，其余音频不入库
+assets/**/*.mp3
+assets/**/*.m4a
+!assets/ref/default.wav

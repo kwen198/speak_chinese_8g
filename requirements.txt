@@ -1,0 +1,24 @@
+# 运行时依赖（工作台 + 编排器）
+# 建议 Python 3.11+；若使用随包 runtime 则通常已就绪，无需再装。
+#   python -m pip install -r requirements.txt
+
+fastapi>=0.110
+uvicorn>=0.27
+websockets>=11
+psutil>=5.9
+PyYAML>=6
+numpy>=1.24
+soundfile>=0.12
+httpx>=0.25
+
+# 零显存 TTS 兜底（Windows SAPI5，离线可用）
+pyttsx3>=2.90
+# 可选：Edge 神经音色（需联网；部分网络环境握手 403，失败自动继续降级）
+edge-tts>=7.0
+
+# ────────────────────────────────────────────────────────────
+# GPU 推理侧无需 pip：
+#   ASR / 翻译 = 随包 bin/llama-cuda/llama-server.exe（llama.cpp, MIT）
+#   克隆 TTS worker 走自带 runtime/python（torch cu128 + transformers + av 已预装）
+# 模型权重一律不随仓库分发，见 models/模型下载说明.md
+# ────────────────────────────────────────────────────────────

@@ -1,0 +1,187 @@
+app: {}
+asr:
+  provider: local_qwen3_asr
+  language: auto
+  device: cuda
+  llama_url: http://127.0.0.1:8082
+  llama_ctx: 2048
+  llama_timeout: 60
+  llama_kv_q8: true
+  existing:
+    url: http://127.0.0.1:8899/api/transcribe
+    field: file
+    text_path: text
+  cloud:
+    base_url: https://dashscope.aliyuncs.com  # 云端兜底可选；私有网关自行填写
+    api_key: ''
+    key_file: ''
+    model: qwen-audio-3.0-asr-flash
+    language: auto
+tts:
+  provider: audio8_tts
+  chain:
+  - audio8_tts
+  - llama_tts
+  - pyttsx3
+  - edge_tts
+  - qwen3_tts
+  - zonos3_tts
+  - cloud_tts
+  reference_text: 大家好，这里是本机语音克隆的参考音色样本，请使用五到十秒的干净单人语音作为参考，避免背景音乐和多人对话。
+  qwen:
+    device: cuda
+  edge:
+    voice: zh-CN-YunxiNeural
+  pyttsx3:
+    voice: ''
+    base_rate: 170
+    clause_max_len: 40
+    first_clause_max_len: 12
+  audio8:
+    device: auto
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 50
+    max_new_tokens: 512
+    clause_max_len: 40
+    first_clause_max_len: 12
+    call_timeout: 90
+    startup_timeout: 300
+    ref_text: 大家好，这里是本机语音克隆的参考音色样本，请使用五到十秒的干净单人语音作为参考，避免背景音乐和多人对话。
+  llama_tts:
+    url: http://127.0.0.1:8083
+    ctx: 2048
+    ngl: 99
+    voice: zf_xiaobei
+    speed: 1.15
+    timeout: 60
+    startup_timeout: 180
+    clause_max_len: 40
+    first_clause_max_len: 12
+    phonemize_zh: true
+  zonos:
+    voice: Meilin_zh-energetic_F_1
+    ngl: 99
+    threads: 8
+    timeout: 180
+  cloud:
+    base_url: https://dashscope.aliyuncs.com  # 云端兜底可选；私有网关自行填写
+    ws_url: ''
+    api_key: ''
+    key_file: ''
+    model: qwen-audio-3.0-tts-plus
+    voice: longanhuan_v3.6
+translation:
+  provider: local_llm
+  enabled: true
+  target_lang: zh
+  source_lang: auto
+  local:
+    base_url: http://127.0.0.1:8080/v1
+    model: local
+    timeout: 45
+  cloud:
+    endpoint: ''
+    api_key: ''
+    model: ''
+stream:
+  enabled: true
+  mt_url: http://127.0.0.1:8081
+  target_lang: zh
+  source_lang: auto
+  chunk_sec: 2.5
+  capture_chunk_sec: 3.0
+  capture_max_buffer_sec: 6.0
+  max_utterance_sec: 9
+  mode: scan
+  n_predict: 256
+  voice_backlog_skip_sec: 4.0
+  scan_max_update_sec: 2.5
+  scan_backlog_max_sec: 6.0
+voice:
+  dub_mode: sentence
+  gate_min_chars: 8
+  gate_silence_sec: 1.2
+  gate_max_wait_sec: 6.0
+  dub_lag_max_sec: 3.0
+  dub_lag_speedup: 1.35
+  monitor_split: true
+  split_tts_channel: right
+  split_asr_channel: left
+  split_selfcheck: true
+  split_runtime_guard: true
+  split_leak_coef: 0.15
+  duck_source: 'off'
+  duck_level: 0.0
+presets:
+  clone_interp:
+    label: 克隆同传（质量档）
+    voice: true
+    tts_provider: audio8_tts
+    dub_mode: sentence
+    gate_min_chars: 2
+    desc: Audio8 零样本克隆音色 + 整句门控；一键自动配设备（原声=系统默认，译音=耳机优先）；显存峰值 ~6.7GB；目标句终→出声 p50≤2s
+  llama_interp:
+    label: llama 同传（快速档）
+    voice: true
+    tts_provider: llama_tts
+    dub_mode: sentence
+    gate_min_chars: 2
+    desc: Kokoro-82M 中文音色（llama.cpp :8083，misaki 音素化）；一键自动配设备；实测显存增量 ~1.5GB；原生语速可控
+  fast_interp:
+    label: 系统声同传（兜底档）
+    voice: true
+    tts_provider: pyttsx3
+    dub_mode: immediate
+    desc: SAPI5 零显存零网络；一键自动配设备；最低资源占用；音色机械、语速不可调（实测限制）
+  subtitle_only:
+    label: 纯字幕（不播报）
+    voice: false
+    desc: 只出字幕不播报；一键采集系统默认输出，无需选设备；不占 TTS 资源
+style_tagger:
+  enabled: true
+  provider: rule
+  tags:
+  - neutral
+  - happy
+  - sad
+  - angry
+  - serious
+  - surprised
+  - concerned
+  - laugh
+  - breath
+  - sigh
+  - emphasis
+  - slow
+  - fast
+  - soft
+  - loud
+  compact: false
+  baseline_wpm: 165
+  max_tags: 3
+vram_policy: serial
+vram:
+  coresident_margin_mib: 768
+mpv:
+  enabled: true
+  path: ''
+  speed_control: true
+  target_wpm: 165
+  pitch_correction: true
+audio:
+  ffmpeg: ''
+  segment_seconds: 8
+  vad_threshold: 0.012
+  vad_min_silence: 0.35
+workbench:
+  host: 127.0.0.1
+  port: 8770
+  monitor_hz: 2
+overlay:
+  font: 21
+  opacity: 0.82
+  x_ratio: 0.443
+  y_ratio: 0.717
+  show_source: true
+  unlocked: true
